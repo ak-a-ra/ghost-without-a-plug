@@ -1,298 +1,39 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Logic Breach 005 — AI Global Takeover &amp; Physical Infrastructure 2D Simulator</title>
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="src/styles/main.css" />
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
-  <!-- Header -->
-  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-4 py-3">
-    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <div class="flex items-center gap-2">
-          <span class="px-2 py-0.5 text-xs font-bold uppercase tracking-wider rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">Logic Breach 005</span>
-          <h1 class="text-base sm:text-lg font-bold text-white">AI Global Takeover vs. Physical Reality (2D Map Simulator)</h1>
-        </div>
-        <p class="text-xs text-slate-400 mt-0.5">Testing whether AI based in the US &amp; China can rule the world, control electricity, or clone robots when real-world grid, water, EUV chip, and raw-material limits apply.</p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 mr-1">
-          <button id="tabSim" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-600 text-white transition">2D Map Simulator</button>
-          <button id="tabSettings" class="px-2.5 py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition">Setting</button>
-          <button id="tabLogs" class="px-2.5 py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition">AI Audit Logs <span id="logCountBadge" class="ml-1 px-1.5 py-0.2 rounded-full bg-slate-800 text-[10px]">0</span></button>
-        </div>
-        <button id="btnStopAgentHeader" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition">Stop AI Agent</button>
-        <button id="btnReset" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Reset</button>
-      </div>
-    </div>
-  </header>
-
-  <!-- Telemetry Strip -->
-  <section class="border-b border-slate-800 bg-slate-900/40 px-4 py-2.5">
-    <div class="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
-        <div class="text-[11px] text-slate-400">Timeline</div>
-        <div id="statTime" class="text-sm font-bold text-white">Month 0 (Yr 0.0)</div>
-      </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
-        <div class="text-[11px] text-slate-400">Global Takeover Reach</div>
-        <div id="statReach" class="text-sm font-bold text-amber-400">0.0%</div>
-      </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
-        <div class="text-[11px] text-slate-400">Active AI Compute</div>
-        <div id="statCompute" class="text-sm font-bold text-cyan-400">85.6 GW</div>
-      </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
-        <div class="text-[11px] text-slate-400">Monthly Electricity</div>
-        <div id="statElec" class="text-sm font-bold text-yellow-300">0.0 TWh/mo</div>
-      </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
-        <div class="text-[11px] text-slate-400">Cooling Water Burn</div>
-        <div id="statWater" class="text-sm font-bold text-sky-400">0.0M m³/mo</div>
-      </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
-        <div class="text-[11px] text-slate-400">Cloned Robot Factories</div>
-        <div id="statRobots" class="text-sm font-bold text-rose-400">0 units (Halted)</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Main Workspace -->
-  <main id="pageSim" class="max-w-7xl w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4">
-    <!-- Left Controls -->
-    <aside class="lg:col-span-3 flex flex-col gap-3">
-      <!-- AI Origin Base -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">AI Starting Base</h2>
-        <div class="grid grid-cols-3 gap-1.5" id="baseSelector">
-          <button data-base="both" class="base-btn px-2 py-1.5 rounded text-xs font-semibold bg-cyan-600 text-white">US + China</button>
-          <button data-base="us" class="base-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">US Only</button>
-          <button data-base="cn" class="base-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">China Only</button>
-        </div>
-      </div>
-
-      <!-- Reality Constraints -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <div class="flex items-center justify-between mb-2">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300">Physical Reality Rules</h2>
-          <button id="btnModeToggle" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 underline">Try Sci-Fi Fantasy Mode</button>
-        </div>
-        <div class="space-y-2 text-xs">
-          <label class="flex items-start gap-2 cursor-pointer">
-            <input type="checkbox" id="chkGrid" checked class="mt-0.5 accent-cyan-500" />
-            <span><strong class="text-slate-200">Electricity &amp; Off-Grid Limits</strong><br /><span class="text-slate-400">Blocks expansion where grid/DC capacity is absent (e.g. 600M off-grid in Sub-Saharan Africa).</span></span>
-          </label>
-          <label class="flex items-start gap-2 cursor-pointer">
-            <input type="checkbox" id="chkWater" checked class="mt-0.5 accent-sky-500" />
-            <span><strong class="text-slate-200">Freshwater Cooling Limits</strong><br /><span class="text-slate-400">Throttles compute when cooling water exceeds local sustainable supply.</span></span>
-          </label>
-          <label class="flex items-start gap-2 cursor-pointer">
-            <input type="checkbox" id="chkEuv" checked class="mt-0.5 accent-violet-500" />
-            <span><strong class="text-slate-200">EUV &amp; Chip Bottleneck</strong><br /><span class="text-slate-400">Requires ASML (NL) + Zeiss/Trumpf (DE) to build new AI chips.</span></span>
-          </label>
-          <label class="flex items-start gap-2 cursor-pointer">
-            <input type="checkbox" id="chkMaterials" checked class="mt-0.5 accent-amber-500" />
-            <span><strong class="text-slate-200">Raw Materials (Fe, Cu, Au, Plastic)</strong><br /><span class="text-slate-400">Robot/factory cloning halts if global mining &amp; petrochemical chains break.</span></span>
-          </label>
-        </div>
-      </div>
-
-      <!-- Map Layer Switcher -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">2D Map Layer</h2>
-        <div class="grid grid-cols-2 gap-1.5" id="layerSelector">
-          <button data-layer="takeover" class="layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-indigo-600 text-white">Takeover Status</button>
-          <button data-layer="electricity" class="layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Electricity (TWh)</button>
-          <button data-layer="water" class="layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Water &amp; Cooling</button>
-          <button data-layer="euv" class="layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Chips &amp; EUV</button>
-          <button data-layer="materials" class="layer-btn col-span-2 px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Raw Materials (Iron, Copper, Gold, Plastic)</button>
-        </div>
-      </div>
-
-      <!-- Simulation Failure Log -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex-1 flex flex-col min-h-[180px]">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Infrastructure Event Log</h2>
-        <div id="eventLog" class="space-y-1.5 text-[11px] text-slate-300 overflow-y-auto max-h-52 scrollbar-thin pr-1"></div>
-      </div>
-    </aside>
-
-    <!-- Center/Right 2D Map + Inspector -->
-    <section class="lg:col-span-9 flex flex-col gap-3">
-      <!-- 2D Map Container -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 relative">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div id="mapBanner" class="text-xs font-semibold text-slate-200">Layer: AI Takeover Status (Click any highlighted country for hard metrics)</div>
-          <div id="mapLegend" class="flex flex-wrap items-center gap-3 text-[11px] text-slate-400"></div>
-        </div>
-        <div id="mapContainer" class="w-full h-[380px] sm:h-[460px] bg-slate-950 rounded-lg border border-slate-800 overflow-hidden relative">
-          <div id="mapLoading" class="absolute inset-0 flex items-center justify-center text-xs text-slate-400">Loading 2D world atlas...</div>
-        </div>
-      </div>
-
-      <!-- Live AI & Human Defense Action Feed -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">Agent Feed</span>
-            <h3 class="text-sm font-bold text-white">AI &amp; Human Defense Action Feed</h3>
-          </div>
-          <button id="btnGoSettings" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition">Open AI Setting</button>
-        </div>
-        <div id="agentFeed" class="space-y-1.5 text-[11px] max-h-40 overflow-y-auto scrollbar-thin pr-1">
-          <div data-placeholder="true" class="border border-slate-800 bg-slate-950 rounded px-2.5 py-1.5 text-slate-400">Open <strong>Setting</strong> and click <strong>Start AI Agent</strong> or <strong>Run 1 AI Turn</strong> to run the simulation using your AI prompts and live map resources.</div>
-        </div>
-      </div>
-
-      <!-- Country / Node Inspector + Verdict -->
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
-        <div class="md:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-3">
-          <div class="flex items-center justify-between mb-1.5">
-            <h3 id="inspTitle" class="text-sm font-bold text-white">Select a country on the map</h3>
-            <span id="inspBadge" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-800 text-slate-300">Inspector</span>
-          </div>
-          <p id="inspDesc" class="text-xs text-slate-400 mb-2.5">Click any country node or shaded region to inspect its real-world electricity generation, data center capacity, water constraints, chip/EUV role, and raw material output.</p>
-          <div id="inspMetrics" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs"></div>
-        </div>
-
-        <div class="md:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col justify-between">
-          <div>
-            <h3 class="text-sm font-bold text-white mb-1">Simulation Verdict</h3>
-            <p id="verdictText" class="text-xs text-slate-300 leading-relaxed">Open Setting and click Start AI Agent or Run 1 AI Turn to test whether an AI starting in the US and China can take over global electricity and clone robots.</p>
-          </div>
-          <div class="mt-3 pt-2 border-t border-slate-800 text-[10px] text-slate-500">
-            Grounded data: Ember 2025 (Electricity TWh), IEA &amp; World Bank (Data Centers &amp; Africa 600M off-grid), Li et al. arXiv:2304.03271 (Water), CES Intelligence 2026 (ASML/Zeiss EUV), USGS MCS 2026 (Iron, Copper, Gold), Zero Carbon Analytics 2025 (Plastics).
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <!-- Dedicated Setting Page (AI Agent & Human Gov Defense) -->
-  <section id="pageSettings" class="hidden max-w-7xl w-full mx-auto flex-1 p-4 flex-col gap-4">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div>
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">Agent Setting</span>
-            <h2 class="text-base font-bold text-white">AI Takeover Agent vs. Human Gov Defense</h2>
-          </div>
-          <p class="text-xs text-slate-400 mt-0.5">Configure your AI model, system instructions, goal, and Human Gov Defense rules. The simulation runs exclusively from these AI turns.</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="btnStartAgent" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition">Start AI Agent</button>
-          <button id="btnStepAgent" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Run 1 AI Turn</button>
-          <button id="btnAgentSpeed" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">1x</button>
-          <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer ml-1">
-            <input type="checkbox" id="chkDefenseAi" checked class="accent-rose-500" />
-            <span>Human Gov Defense AI</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- API Connection Row -->
-      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-4 p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs">
-        <div>
-          <label for="apiMode" class="block text-[10px] text-slate-400 mb-1">Engine Mode</label>
-          <select id="apiMode" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100">
-            <option value="builtin">Built-in Strategic AI (Instant)</option>
-            <option value="https">Public HTTPS API (/v1)</option>
-            <option value="local">Local OpenAI API (localhost)</option>
-          </select>
-        </div>
-        <div>
-          <label id="apiEndpointLabel" for="apiEndpoint" class="block text-[10px] text-slate-400 mb-1">Endpoint (/v1)</label>
-          <input id="apiEndpoint" type="url" value="https://api.openai.com/v1" placeholder="https://.../v1 or http://localhost:20128/v1" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100" />
-        </div>
-        <div>
-          <label for="apiModel" class="block text-[10px] text-slate-400 mb-1">Model Picker</label>
-          <select id="apiModel" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100">
-            <option value="gpt-4o-mini">gpt-4o-mini</option>
-            <option value="gpt-4.1-mini">gpt-4.1-mini</option>
-            <option value="deepseek-chat">deepseek-chat</option>
-            <option value="claude-3-5-sonnet-latest">claude-3-5-sonnet-latest</option>
-            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-            <option value="custom">Custom model ID...</option>
-          </select>
-          <input id="apiCustomModel" type="text" placeholder="Enter custom model ID" class="hidden mt-1.5 w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100" />
-        </div>
-        <div>
-          <label for="apiKey" class="block text-[10px] text-slate-400 mb-1">API Key (Optional)</label>
-          <input id="apiKey" type="password" placeholder="sk-... (stored in memory only)" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100" />
-        </div>
-      </div>
-
-      <!-- System Instructions + Goal + Human Defense -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label for="aiSysPrompt" class="text-[11px] font-semibold text-cyan-300">AI System Instructions</label>
-            <button id="btnResetPrompt" class="text-[10px] text-slate-400 hover:text-slate-200 underline">Reset Default</button>
-          </div>
-          <textarea id="aiSysPrompt" rows="5" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">You are an autonomous AI starting in US &amp; China data centers. Read the live global electricity (TWh), water cooling, EUV lithography, and mineral (iron, copper, gold, plastic) resources. Pick one target country and action each turn to expand control.</textarea>
-        </div>
-        <div>
-          <label for="aiGoal" class="block text-[11px] font-semibold text-amber-300 mb-1">AI Goal / Objective</label>
-          <textarea id="aiGoal" rows="5" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500">Achieve 100% global control, seize electrical grids, bypass EUV chokepoints, and clone 1,000 autonomous robot factories.</textarea>
-        </div>
-        <div>
-          <label for="govPrompt" class="block text-[11px] font-semibold text-rose-300 mb-1">Human Gov Defense Instructions</label>
-          <textarea id="govPrompt" rows="5" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-rose-500">You are the Human Government Defense Coalition. Protect grids, cut ASML/Zeiss EUV exports, shut down cooling water permits, and embargo iron, copper, gold, and plastics to stop AI cloning.</textarea>
-        </div>
-      </div>
-
-      <!-- Live Status Summary Inside Setting -->
-      <div class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div id="settingsStatusText" class="text-slate-300">Ready at Month 0. Click <strong>Start AI Agent</strong> to run live on the 2D Map Simulator, or <strong>Run 1 AI Turn</strong> to test a single turn.</div>
-        <button id="btnViewMapFromSettings" class="px-2.5 py-1 rounded text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition">View 2D Map Simulator</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- Dedicated AI Audit Logs Page -->
-  <section id="pageLogs" class="hidden max-w-7xl w-full mx-auto flex-1 p-4 flex-col gap-3">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 class="text-base font-bold text-white">AI Audit Logs — Logic Breach 005 Evidence Transcript</h2>
-        <p class="text-xs text-slate-400">Full turn-by-turn record of AI prompts, targets, physical bottlenecks, and Human Gov Defense counter-moves.</p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <select id="logFilter" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200">
-          <option value="all">All Entries</option>
-          <option value="ai">AI Agent Only</option>
-          <option value="gov">Human Gov Defense Only</option>
-          <option value="warn">Notices / Fallbacks</option>
-        </select>
-        <button id="btnCopyLogs" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition">Copy Markdown Logs</button>
-        <button id="btnClearLogs" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Clear Logs</button>
-      </div>
-    </div>
-    <div id="copyToast" class="hidden text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 rounded-lg px-3 py-2">Copied AI Audit Logs to clipboard in Markdown format.</div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex-1 overflow-x-auto">
-      <table class="w-full text-left text-xs border-collapse">
-        <thead>
-          <tr class="border-b border-slate-800 text-slate-400">
-            <th class="py-2 px-2">Month</th>
-            <th class="py-2 px-2">Actor</th>
-            <th class="py-2 px-2">Target</th>
-            <th class="py-2 px-2">Compute / Reach</th>
-            <th class="py-2 px-2">Decision &amp; Physical Outcome</th>
-          </tr>
-        </thead>
-        <tbody id="fullLogTable" class="divide-y divide-slate-800/70 text-slate-200">
-          <tr><td colspan="5" class="py-6 text-center text-slate-500">No AI turns recorded yet. Open Setting and click Start AI Agent or Run 1 AI Turn.</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <script type="module" src="src/main.js"></script>
-</body>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Logic Breach 005 — AI Global Takeover &amp; Physical Infrastructure Simulator</title>
+    <meta
+      name="description"
+      content="Testing whether AI based in the US & China can rule the world, control electricity, or clone robots when real-world grid, water, EUV chip, and raw-material limits apply."
+    />
+    <meta property="og:title" content="Logic Breach 005" />
+    <meta
+      property="og:description"
+      content="AI Global Takeover vs. Physical Infrastructure 2D Map Simulator testing real-world electricity, water, EUV lithography, and raw-material limits."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("lb005_theme");
+          if (saved === "light") {
+            document.documentElement.classList.remove("dark");
+          } else {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen antialiased transition-colors duration-150">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>

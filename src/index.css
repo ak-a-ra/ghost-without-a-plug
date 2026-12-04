@@ -1,0 +1,64 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.country-path {
+  transition: fill 0.2s ease, stroke 0.15s ease;
+  cursor: pointer;
+}
+
+.country-path:hover {
+  stroke: #0284c7;
+  stroke-width: 1.25px;
+}
+
+.dark .country-path:hover {
+  stroke: #f8fafc;
+}
+
+@keyframes pulseRing {
+  0% {
+    r: 5;
+    opacity: 0.85;
+  }
+  100% {
+    r: 17;
+    opacity: 0;
+  }
+}
+
+.pulse-ring {
+  animation: pulseRing 2.2s infinite ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-ring {
+    animation: none;
+  }
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+.dark .scrollbar-thin::-webkit-scrollbar-thumb {
+  background: #334155;
+}

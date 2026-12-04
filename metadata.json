@@ -1,5 +1,8 @@
 {
   "name": "Logic Breach 005",
   "description": "AI Global Takeover vs. Physical Infrastructure 2D Map Simulator testing real-world electricity, water, EUV lithography, and raw-material limits.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

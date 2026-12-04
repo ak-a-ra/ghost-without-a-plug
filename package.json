@@ -4,12 +4,31 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node server.js",
-    "start": "node server.js",
-    "build": "node --check server.js && node --check src/main.js && node --check src/sim/engine.js && node --check src/ui/map.js && node --check src/ui/logs.js && node --check src/api/agentClient.js && node --check src/data/countries.js",
-    "lint": "node --check server.js && node --check src/main.js && node --check src/sim/engine.js && node --check src/ui/map.js && node --check src/ui/logs.js && node --check src/api/agentClient.js && node --check src/data/countries.js"
+    "dev": "tsx server.ts",
+    "start": "node server.ts",
+    "build": "vite build",
+    "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "@google/genai": "^3.7.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/d3": "^7.4.3",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/topojson-client": "^3.1.5",
+    "@vitejs/plugin-react": "^6.3.1",
+    "d3": "^7.9.2",
+    "express": "^4.21.2",
+    "lucide-react": "^1.87.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "topojson-client": "^3.1.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "world-atlas": "^2.0.2"
   }
 }

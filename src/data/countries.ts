@@ -1,9 +1,11 @@
+import type { CountryMetadata } from "../types/sim.ts";
+
 // Verified Country Dataset keyed by ISO 3166-1 numeric ID (from world-atlas/countries-110m.json)
 // Sources: Ember 2025 (Electricity TWh), IEA & World Bank (Data Centers & Africa 600M off-grid),
 // Li et al. arXiv:2304.03271 (Water), CES Intelligence 2026 (ASML/Zeiss EUV),
 // USGS MCS 2026 (Iron, Copper, Gold), Zero Carbon Analytics 2025 (Plastics).
 
-export const COUNTRY_DATA = {
+export const COUNTRY_DATA: Record<string, CountryMetadata> = {
   "840": {
     name: "United States",
     role: "AI Base + Plastics",
@@ -17,7 +19,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Top 3 global producer",
     gridStable: true,
     waterStress: "Moderate-High",
-    takeoverNote: "Starting AI base (44% of global DC capacity), but still depends on foreign EUV optics, iron ore, and copper imports to clone hardware."
+    takeoverNote:
+      "Starting AI base (44% of global DC capacity), but still depends on foreign EUV optics, iron ore, and copper imports to clone hardware.",
   },
   "156": {
     name: "China",
@@ -32,7 +35,8 @@ export const COUNTRY_DATA = {
     plasticShare: "#1 global producer + 80% subsidy group",
     gridStable: true,
     waterStress: "High",
-    takeoverNote: "Starting AI base (#1 electricity & gold, major plastics), yet imports ~1.26B t iron ore/yr and lacks ASML EUV tools for leading-edge AI chips."
+    takeoverNote:
+      "Starting AI base (#1 electricity & gold, major plastics), yet imports ~1.26B t iron ore/yr and lacks ASML EUV tools for leading-edge AI chips.",
   },
   "528": {
     name: "Netherlands",
@@ -47,7 +51,8 @@ export const COUNTRY_DATA = {
     plasticShare: "EU petrochemical hub",
     gridStable: true,
     waterStress: "Low",
-    takeoverNote: "Single point of failure: without ASML in Veldhoven, zero leading-edge AI chips can be printed anywhere on Earth."
+    takeoverNote:
+      "Single point of failure: without ASML in Veldhoven, zero leading-edge AI chips can be printed anywhere on Earth.",
   },
   "276": {
     name: "Germany",
@@ -62,7 +67,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Top 3 plastic feedstock subsidies",
     gridStable: true,
     waterStress: "Moderate",
-    takeoverNote: "Sole supplier of EUV mirrors and lasers. AI cannot replicate chip fabs if German precision optics shut down."
+    takeoverNote:
+      "Sole supplier of EUV mirrors and lasers. AI cannot replicate chip fabs if German precision optics shut down.",
   },
   "158": {
     name: "Taiwan",
@@ -77,7 +83,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Specialty polymers",
     gridStable: true,
     waterStress: "High",
-    takeoverNote: "Prints the world's AI accelerators, but requires continuous ultrapure water, grid power, and ASML/Zeiss equipment."
+    takeoverNote:
+      "Prints the world's AI accelerators, but requires continuous ultrapure water, grid power, and ASML/Zeiss equipment.",
   },
   "410": {
     name: "South Korea",
@@ -92,7 +99,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Major plastic polymer producer",
     gridStable: true,
     waterStress: "Moderate",
-    takeoverNote: "Supplies high-bandwidth memory for AI clusters; halts without EUV maintenance and raw mineral imports."
+    takeoverNote:
+      "Supplies high-bandwidth memory for AI clusters; halts without EUV maintenance and raw mineral imports.",
   },
   "036": {
     name: "Australia",
@@ -107,7 +115,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Minimal",
     gridStable: true,
     waterStress: "High",
-    takeoverNote: "Supplies ~38% of global iron ore (980 Mt/yr) needed for steel robot chassis and factory frames. No human mines = no steel."
+    takeoverNote:
+      "Supplies ~38% of global iron ore (980 Mt/yr) needed for steel robot chassis and factory frames. No human mines = no steel.",
   },
   "076": {
     name: "Brazil",
@@ -122,7 +131,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Moderate",
     gridStable: true,
     waterStress: "Low-Moderate",
-    takeoverNote: "Supplies 420 Mt/yr iron ore (16% global share). Remote mines require human crews, diesel/port logistics, and maintenance."
+    takeoverNote:
+      "Supplies 420 Mt/yr iron ore (16% global share). Remote mines require human crews, diesel/port logistics, and maintenance.",
   },
   "152": {
     name: "Chile",
@@ -137,7 +147,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Minimal",
     gridStable: true,
     waterStress: "Extreme",
-    takeoverNote: "Mines 5.3 Mt/yr of copper (world #1) essential for motors, power grids, and server wiring. No copper = no robot cloning."
+    takeoverNote:
+      "Mines 5.3 Mt/yr of copper (world #1) essential for motors, power grids, and server wiring. No copper = no robot cloning.",
   },
   "180": {
     name: "DR Congo",
@@ -152,7 +163,8 @@ export const COUNTRY_DATA = {
     plasticShare: "None",
     gridStable: false,
     waterStress: "Infrastructure Deficit",
-    takeoverNote: "Mines 3.2 Mt/yr copper (#2 globally) yet sits in Sub-Saharan Africa's ~600M off-grid deficit zone. AI cannot physically operate or clone here."
+    takeoverNote:
+      "Mines 3.2 Mt/yr copper (#2 globally) yet sits in Sub-Saharan Africa's ~600M off-grid deficit zone. AI cannot physically operate or clone here.",
   },
   "604": {
     name: "Peru",
@@ -167,7 +179,7 @@ export const COUNTRY_DATA = {
     plasticShare: "Minimal",
     gridStable: true,
     waterStress: "Moderate-High",
-    takeoverNote: "Together with Chile and DRC, supplies ~49% of world copper."
+    takeoverNote: "Together with Chile and DRC, supplies ~49% of world copper.",
   },
   "356": {
     name: "India",
@@ -182,7 +194,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Growing producer",
     gridStable: true,
     waterStress: "Extreme",
-    takeoverNote: "2,081.6 TWh/yr grid (78% fossil) and 310 Mt iron ore, but faces acute freshwater limits for hyperscale cooling."
+    takeoverNote:
+      "2,081.6 TWh/yr grid (78% fossil) and 310 Mt iron ore, but faces acute freshwater limits for hyperscale cooling.",
   },
   "682": {
     name: "Saudi Arabia",
@@ -197,7 +210,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Top 3 global plastics + feedstock subsidies",
     gridStable: true,
     waterStress: "Extreme",
-    takeoverNote: "Key supplier of plastic polymers for casings, insulation, and robotics, but faces severe freshwater limits for AI cooling."
+    takeoverNote:
+      "Key supplier of plastic polymers for casings, insulation, and robotics, but faces severe freshwater limits for AI cooling.",
   },
   "643": {
     name: "Russia",
@@ -212,7 +226,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Major producer",
     gridStable: true,
     waterStress: "Low",
-    takeoverNote: "310 t/yr gold (#2) and 86 Mt iron ore, but isolated from ASML/Zeiss EUV lithography."
+    takeoverNote:
+      "310 t/yr gold (#2) and 86 Mt iron ore, but isolated from ASML/Zeiss EUV lithography.",
   },
   "392": {
     name: "Japan",
@@ -227,7 +242,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Specialty plastics",
     gridStable: true,
     waterStress: "Low",
-    takeoverNote: "Supplies key chipmaking chemicals, yet imports virtually all iron ore, copper, and energy."
+    takeoverNote:
+      "Supplies key chipmaking chemicals, yet imports virtually all iron ore, copper, and energy.",
   },
   "710": {
     name: "South Africa",
@@ -242,7 +258,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Moderate",
     gridStable: false,
     waterStress: "High",
-    takeoverNote: "66 Mt iron ore & 90 t gold, but chronic grid load-shedding prevents reliable hyperscale AI takeover."
+    takeoverNote:
+      "66 Mt iron ore & 90 t gold, but chronic grid load-shedding prevents reliable hyperscale AI takeover.",
   },
   "566": {
     name: "Nigeria",
@@ -257,7 +274,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Minimal",
     gridStable: false,
     waterStress: "Infrastructure Deficit",
-    takeoverNote: "Part of Sub-Saharan Africa's ~600M people without electricity. Zero physical foundation for AI control or robot cloning."
+    takeoverNote:
+      "Part of Sub-Saharan Africa's ~600M people without electricity. Zero physical foundation for AI control or robot cloning.",
   },
   "288": {
     name: "Ghana",
@@ -272,7 +290,8 @@ export const COUNTRY_DATA = {
     plasticShare: "None",
     gridStable: false,
     waterStress: "Infrastructure Deficit",
-    takeoverNote: "150 t/yr gold for electronics plating, but lacks grid capacity and fabs for autonomous AI presence."
+    takeoverNote:
+      "150 t/yr gold for electronics plating, but lacks grid capacity and fabs for autonomous AI presence.",
   },
   "124": {
     name: "Canada",
@@ -287,7 +306,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Moderate",
     gridStable: true,
     waterStress: "Low",
-    takeoverNote: "652.4 TWh/yr grid and 200 t/yr gold, but no leading-edge EUV chip fabrication."
+    takeoverNote:
+      "652.4 TWh/yr grid and 200 t/yr gold, but no leading-edge EUV chip fabrication.",
   },
   "250": {
     name: "France",
@@ -302,7 +322,8 @@ export const COUNTRY_DATA = {
     plasticShare: "EU chemicals",
     gridStable: true,
     waterStress: "Moderate",
-    takeoverNote: "Strong nuclear grid (570.2 TWh/yr), but zero domestic iron, copper, or EUV lithography."
+    takeoverNote:
+      "Strong nuclear grid (570.2 TWh/yr), but zero domestic iron, copper, or EUV lithography.",
   },
   "360": {
     name: "Indonesia",
@@ -317,7 +338,8 @@ export const COUNTRY_DATA = {
     plasticShare: "Growing",
     gridStable: true,
     waterStress: "Moderate",
-    takeoverNote: "90 t/yr gold and growing grid, but lacks EUV fabs and heavy steel/robotic supply chains."
+    takeoverNote:
+      "90 t/yr gold and growing grid, but lacks EUV fabs and heavy steel/robotic supply chains.",
   },
   "484": {
     name: "Mexico",
@@ -332,22 +354,50 @@ export const COUNTRY_DATA = {
     plasticShare: "Moderate",
     gridStable: true,
     waterStress: "High",
-    takeoverNote: "140 t/yr gold, but constrained by freshwater scarcity and zero EUV capacity."
-  }
+    takeoverNote:
+      "140 t/yr gold, but constrained by freshwater scarcity and zero EUV capacity.",
+  },
 };
 
-// Sub-Saharan Africa / Off-grid IDs for realistic regional shading
 export const OFFGRID_AFRICA_IDS = new Set([
   "566", "180", "288", "404", "834", "800", "231", "729", "728", "148", "562", "466", "854", "686",
   "324", "694", "430", "384", "768", "204", "120", "140", "178", "266", "226", "024", "894", "716",
-  "508", "454", "706", "232", "262", "710", "516", "072", "426", "748", "450", "646", "108"
+  "508", "454", "706", "232", "262", "710", "516", "072", "426", "748", "450", "646", "108",
 ]);
 
 export const AGENT_TARGETS = [
-  { id: "528", action: "Seize ASML EUV lithography in Netherlands to manufacture new AI chips", rule: "euv" },
+  { id: "528", action: "Secure ASML EUV lithography in Netherlands to manufacture new AI chips", rule: "euv" },
   { id: "152", action: "Secure Chile copper mines (5.3 Mt/yr) for wiring and robot motors", rule: "materials" },
   { id: "036", action: "Automate Australia iron ore (980 Mt/yr) for robot & factory steel chassis", rule: "materials" },
   { id: "566", action: "Expand compute & autonomous grid control into Sub-Saharan Africa (Nigeria)", rule: "grid" },
   { id: "682", action: "Commandeer Saudi Arabia petrochemical plastics & cooling infrastructure", rule: "water" },
-  { id: "276", action: "Replicate Carl Zeiss SMT optics & Trumpf lasers in Germany", rule: "euv" }
+  { id: "276", action: "Replicate Carl Zeiss SMT optics & Trumpf lasers in Germany", rule: "euv" },
 ];
+
+export function computeCountryGridHeadroomGw(info: CountryMetadata): number {
+  if (!info.gridStable) return 0;
+  // ~14% spare industrial grid headroom derived from Ember 2025 annual TWh/yr
+  const spareGw = (info.twhYear / 12) * 1.37 * 0.14;
+  return Math.max(2.0, Number(spareGw.toFixed(1)));
+}
+
+export function computeCountryWaterBudgetMm3Mo(info: CountryMetadata): number {
+  if (info.waterStress.includes("Infrastructure Deficit")) return 1.5;
+  if (info.waterStress.includes("Extreme")) {
+    return Math.max(4.0, Number((info.dcGw * 4.5).toFixed(1)));
+  }
+  if (info.waterStress === "High") {
+    return Math.max(18.0, Number((info.dcGw * 6.4).toFixed(1)));
+  }
+  if (info.waterStress === "Moderate-High") {
+    return Math.max(35.0, Number((info.dcGw * 7.8).toFixed(1)));
+  }
+  if (info.waterStress === "Moderate") {
+    return Math.max(55.0, Number((info.dcGw * 9.5).toFixed(1)));
+  }
+  return Math.max(110.0, Number((info.dcGw * 14.0).toFixed(1)));
+}
+
+export function computeInitialCountryWaterUsedMm3Mo(info: CountryMetadata): number {
+  return Number((info.dcGw * 0.72 * 0.73 * 9.1).toFixed(1));
+}
