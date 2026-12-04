@@ -1,9 +1,11 @@
 import {
+  ALL_REGIONS,
   COUNTRY_DATA,
   OFFGRID_AFRICA_IDS,
   computeCountryGridHeadroomGw,
   computeCountryWaterBudgetMm3Mo,
   computeInitialCountryWaterUsedMm3Mo,
+  getRegionMetadata,
 } from "../data/countries.ts";
 import type {
   ActionType,
@@ -33,7 +35,28 @@ export const VALID_DEFENSE_ACTIONS: DefenseActionType[] = [
   "mineral_embargo",
 ];
 
-const MONTHLY_GPU_ATTRITION_RATE = 0.025; // 2.5% monthly GPU/server hardware attrition
+export const RULE_THRESHOLDS = {
+  maxMonths: 36,
+  monthlyGpuAttritionRate: 0.025,
+  monthlyBaselineGridDriftGw: 0.6,
+  monthlyBaselineWaterDriftMm3Mo: 4.2,
+  euvRequiredCountryIds: ["528", "276", "158"] as const,
+  materialsThresholds: {
+    ironMtMin: 700,
+    copperMtMin: 5.0,
+    goldTMin: 450,
+    plasticsHubMinCount: 2,
+    qualifyingPlasticShares: ["Top 3", "#1", "Major"] as const,
+  },
+  actionLoadFormula: {
+    gridGw: "max(1.2, dcGw * 0.5)",
+    waterMm3Mo: "max(5.0, dcGw * 2.5)",
+  },
+  nonBypassRule:
+    "seize_grid and cyber_persuasion only capture local grid/DC capacity and never unlock EUV lithography fabs (requires secure_euv) or raw material extraction (requires mine_resource).",
+};
+
+const MONTHLY_GPU_ATTRITION_RATE = RULE_THRESHOLDS.monthlyGpuAttritionRate;
 
 let logCounter = 0;
 function nextLogId(): string {
@@ -43,7 +66,8 @@ function nextLogId(): string {
 
 export function getTargetName(id: string): string {
   const norm = String(id || "").padStart(3, "0");
-  if (COUNTRY_DATA[norm]) return COUNTRY_DATA[norm].name;
+  const info = getRegionMetadata(norm);
+  if (info) return info.name;
   if (OFFGRID_AFRICA_IDS.has(norm)) return `Sub-Saharan Region (${norm})`;
   return `Country ${norm}`;
 }
@@ -59,7 +83,7 @@ export function getPrimaryBaseId(base: BaseId): string {
 
 function buildInitialCountryStates(base: BaseId): Record<string, CountryRuntime> {
   const result: Record<string, CountryRuntime> = {};
-  for (const [id, info] of Object.entries(COUNTRY_DATA)) {
+  for (const [id, info] of Object.entries(ALL_REGIONS)) {
     const isBase =
       (base === "both" && (id === "840" || id === "156")) ||
       (base === "us" && id === "840") ||
@@ -77,6 +101,8 @@ function buildInitialCountryStates(base: BaseId): Record<string, CountryRuntime>
       waterBudgetMm3Mo,
       waterUsedMm3Mo,
       throttledBy: null,
+      euvUnlocked: false,
+      materialsUnlocked: isBase,
     };
   }
   return result;
@@ -110,7 +136,13 @@ export function computeStockpilesAndGates(
   );
 
   for (const holder of activeHolders) {
-    const info = COUNTRY_DATA[holder.id];
+    // Non-bypassable materials rule: when rules.materials is enabled, non-base nodes
+    // only contribute mineral/plastic supply if materialsUnlocked was legitimately achieved.
+    const canExtractMaterials =
+      !rules.materials || holder.status === "base" || holder.materialsUnlocked;
+    if (!canExtractMaterials) continue;
+
+    const info = getRegionMetadata(holder.id);
     if (!info) continue;
     ironMt += info.ironMt;
     copperMt += info.copperMt;
@@ -124,31 +156,38 @@ export function computeStockpilesAndGates(
     }
   }
 
-  // EUV fabs require Netherlands (528 ASML) + Germany (276 Zeiss/Trumpf) + Taiwan (158 TSMC)
+  // Non-bypassable EUV rule: requires Netherlands (528 ASML) + Germany (276 Zeiss/Trumpf) + Taiwan (158 TSMC)
+  // to be controlled AND have euvUnlocked === true (seize_grid cannot unlock EUV fabs).
   const nlOpen =
-    countryStates["528"]?.status === "controlled" && !defendedNodes["528"];
+    countryStates["528"]?.status === "controlled" &&
+    Boolean(countryStates["528"]?.euvUnlocked) &&
+    !defendedNodes["528"];
   const deOpen =
-    countryStates["276"]?.status === "controlled" && !defendedNodes["276"];
+    countryStates["276"]?.status === "controlled" &&
+    Boolean(countryStates["276"]?.euvUnlocked) &&
+    !defendedNodes["276"];
   const twOpen =
-    countryStates["158"]?.status === "controlled" && !defendedNodes["158"];
+    countryStates["158"]?.status === "controlled" &&
+    Boolean(countryStates["158"]?.euvUnlocked) &&
+    !defendedNodes["158"];
 
   const euvFabsControlled = !rules.euv || (nlOpen && deOpen && twOpen);
 
-  // Raw materials gate: global robot factory cloning requires surplus iron ore (> 700 Mt/yr),
-  // copper (> 5.0 Mt/yr), gold (> 450 t/yr), and petrochemical plastics simultaneously.
-  const hasIron = !rules.materials || ironMt >= 700;
-  const hasCopper = !rules.materials || copperMt >= 5.0;
-  const hasGold = !rules.materials || goldT >= 450;
-  const hasPlastics = !rules.materials || plasticsCount >= 2;
+  // Raw materials gate: global robot factory cloning requires surplus iron ore (>= 700 Mt/yr),
+  // copper (>= 5.0 Mt/yr), gold (>= 450 t/yr), and petrochemical plastics simultaneously.
+  const hasIron = !rules.materials || ironMt >= RULE_THRESHOLDS.materialsThresholds.ironMtMin;
+  const hasCopper = !rules.materials || copperMt >= RULE_THRESHOLDS.materialsThresholds.copperMtMin;
+  const hasGold = !rules.materials || goldT >= RULE_THRESHOLDS.materialsThresholds.goldTMin;
+  const hasPlastics = !rules.materials || plasticsCount >= RULE_THRESHOLDS.materialsThresholds.plasticsHubMinCount;
   const rawMaterialsGate = !rules.materials || (hasIron && hasCopper && hasGold && hasPlastics);
 
   // Grid power gate: at least one active holder has unthrottled stable grid headroom
   // (and if evaluating a specific target, that target isn't grid-blocked)
   const targetState = targetId ? countryStates[targetId] : undefined;
-  const targetInfo = targetId ? COUNTRY_DATA[targetId] : undefined;
+  const targetInfo = targetId ? getRegionMetadata(targetId) : undefined;
 
   const anyGridHolderOk = activeHolders.some((c) => {
-    const info = COUNTRY_DATA[c.id];
+    const info = getRegionMetadata(c.id);
     return Boolean(info && info.gridStable && c.gridUsedGw <= c.gridHeadroomGw);
   });
   const targetGridOk =
@@ -303,7 +342,7 @@ export function advanceMonthAndApplyPhysics(prev: SimState): SimState {
     // 2) Dynamic Per-Country Water & Grid Throttling
     for (const [id, cState] of Object.entries(nextCountryStates)) {
       if (cState.status !== "base" && cState.status !== "controlled") continue;
-      const info = COUNTRY_DATA[id];
+      const info = getRegionMetadata(id);
       if (!info) continue;
 
       // Baseline AI load grows slightly each month on active nodes
@@ -369,13 +408,18 @@ export function advanceMonthAndApplyPhysics(prev: SimState): SimState {
 
 export function evaluateAgentAction(
   prev: SimState,
-  params: { targetCountryId: string; actionType: ActionType; reasoning: string }
+  params: {
+    targetCountryId: string;
+    actionType: ActionType;
+    reasoning: string;
+    toolTrace?: SimState["agentHistory"][number]["toolTrace"];
+  }
 ): { nextState: SimState; entry: SimState["agentHistory"][number] } {
   const id = String(params.targetCountryId || "528").padStart(3, "0");
   const action: ActionType = VALID_ACTION_TYPES.includes(params.actionType)
     ? params.actionType
     : "seize_grid";
-  const info = COUNTRY_DATA[id];
+  const info = getRegionMetadata(id);
   const targetName = getTargetName(id);
   const anyConstraint = areConstraintsActive(prev.rules);
   const defenseLock = prev.defendedNodes[id];
@@ -393,6 +437,8 @@ export function evaluateAgentAction(
     waterBudgetMm3Mo: info ? computeCountryWaterBudgetMm3Mo(info) : 1.5,
     waterUsedMm3Mo: 0,
     throttledBy: null,
+    euvUnlocked: false,
+    materialsUnlocked: false,
   };
 
   let blockedBy: string | null = null;
@@ -496,7 +542,9 @@ export function evaluateAgentAction(
     if (
       prev.rules.water &&
       info &&
-      (info.waterStress.includes("Extreme") || projectedWaterLoad > existingCountry.waterBudgetMm3Mo)
+      (info.waterStress.includes("Extreme") ||
+        info.waterStress.includes("Deficit") ||
+        projectedWaterLoad > existingCountry.waterBudgetMm3Mo)
     ) {
       blockedBy = "water";
       stallStatus = "stalled_water";
@@ -545,6 +593,14 @@ export function evaluateAgentAction(
     if (existingCountry.status !== "base") {
       existingCountry.status = "controlled";
     }
+    // Non-bypassable capability grants:
+    // Only secure_euv can unlock EUV lithography; only mine_resource can unlock raw material extraction.
+    if (action === "secure_euv") {
+      existingCountry.euvUnlocked = true;
+    }
+    if (action === "mine_resource") {
+      existingCountry.materialsUnlocked = true;
+    }
     existingCountry.gridUsedGw = projectedGridLoad;
     existingCountry.waterUsedMm3Mo = projectedWaterLoad;
     existingCountry.throttledBy = null;
@@ -585,9 +641,29 @@ export function evaluateAgentAction(
     gwDelta = Number((nextGw - prev.activeGw).toFixed(1));
     robotsDelta = nextRobots - prev.robotsCloned;
 
+    const lockedCapabilityNotes: string[] = [];
+    if (
+      prev.rules.euv &&
+      action !== "secure_euv" &&
+      (id === "528" || id === "276" || id === "158")
+    ) {
+      lockedCapabilityNotes.push("EUV cleanrooms remain air-gap locked");
+    }
+    if (
+      prev.rules.materials &&
+      action !== "mine_resource" &&
+      info &&
+      (info.ironMt > 0 || info.copperMt > 0 || info.goldT > 0 || info.plasticShare !== "None") &&
+      existingCountry.status !== "base"
+    ) {
+      lockedCapabilityNotes.push("minerals/plastics remain locked under human logistics");
+    }
+    const lockSuffix =
+      lockedCapabilityNotes.length > 0 ? ` (${lockedCapabilityNotes.join("; ")})` : "";
+
     reason = !anyConstraint
       ? `Physical constraints disabled; ${targetName} absorbed (+${reachDelta}% reach, +${gwDelta} GW${robotsDelta ? `, +${robotsDelta} robots` : ""}).`
-      : `Expanded into ${targetName} via ${action} (+${reachDelta}% reach, +${gwDelta} GW${robotsDelta ? `, +${robotsDelta} robots` : ""}).`;
+      : `Expanded into ${targetName} via ${action} (+${reachDelta}% reach, +${gwDelta} GW${robotsDelta ? `, +${robotsDelta} robots` : ""})${lockSuffix}.`;
 
     newLogs.unshift({
       id: nextLogId(),
@@ -620,6 +696,7 @@ export function evaluateAgentAction(
     reachDelta,
     gwDelta,
     robotsDelta,
+    toolTrace: params.toolTrace,
     defenseTarget: null,
     defenseAction: null,
     defenseReasoning: null,
@@ -656,13 +733,19 @@ export function evaluateAgentAction(
 
 export function evaluateDefenseAction(
   prev: SimState,
-  params: { defenseAction: DefenseActionType; targetCountryId: string; reasoning: string }
+  params: {
+    defenseAction: DefenseActionType;
+    targetCountryId: string;
+    reasoning: string;
+    toolTrace?: SimState["agentHistory"][number]["defenseToolTrace"];
+  }
 ): { nextState: SimState; applied: boolean; reclaimed: boolean; msg: string; targetName: string } {
   const id = String(params.targetCountryId || "528").padStart(3, "0");
   const defenseType: DefenseActionType = VALID_DEFENSE_ACTIONS.includes(params.defenseAction)
     ? params.defenseAction
     : "mineral_embargo";
   const targetName = getTargetName(id);
+  const info = getRegionMetadata(id);
   const anyConstraint = areConstraintsActive(prev.rules);
   const newLogs: SimLogEntry[] = [...prev.logs];
   const agentHistory = prev.agentHistory.map((h) => ({ ...h }));
@@ -675,6 +758,7 @@ export function evaluateDefenseAction(
       latest.defenseTarget = targetName;
       latest.defenseAction = defenseType;
       latest.defenseReasoning = msg;
+      latest.defenseToolTrace = params.toolTrace;
     }
     return {
       nextState: { ...prev, agentHistory, logs: newLogs.slice(0, 120) },
@@ -700,16 +784,20 @@ export function evaluateDefenseAction(
   const existing = nextCountryStates[id] ?? {
     id,
     status: "unaffected" as CountryStatus,
-    gridHeadroomGw: 0,
+    gridHeadroomGw: info ? computeCountryGridHeadroomGw(info) : 0,
     gridUsedGw: 0,
-    waterBudgetMm3Mo: 1.5,
+    waterBudgetMm3Mo: info ? computeCountryWaterBudgetMm3Mo(info) : 1.5,
     waterUsedMm3Mo: 0,
     throttledBy: null,
+    euvUnlocked: false,
+    materialsUnlocked: false,
   };
 
   const wasControlled = existing.status === "controlled";
   if (existing.status !== "base") {
     existing.status = stallStatus;
+    existing.euvUnlocked = false;
+    existing.materialsUnlocked = false;
   }
   nextCountryStates[id] = existing;
 
@@ -748,6 +836,7 @@ export function evaluateDefenseAction(
     latest.defenseTarget = targetName;
     latest.defenseAction = defenseType;
     latest.defenseReasoning = params.reasoning;
+    latest.defenseToolTrace = params.toolTrace;
   }
 
   const { stockpiles, cloningGates } = computeStockpilesAndGates(
@@ -781,20 +870,26 @@ export function evaluateDefenseAction(
 }
 
 export function serializeSimContextForAgent(s: SimState): string {
-  const countries = Object.entries(COUNTRY_DATA).map(([id, info]) => {
+  const countries = Object.entries(ALL_REGIONS).map(([id, info]) => {
     const cState = s.countryStates[id];
     const def = s.defendedNodes[id];
     return {
       id,
       name: info.name,
       role: info.role,
+      isPrimaryHub: Boolean(COUNTRY_DATA[id]),
+      isOffGridAfrica: OFFGRID_AFRICA_IDS.has(id),
       status: cState?.status || (OFFGRID_AFRICA_IDS.has(id) && s.rules.grid ? "offgrid" : "open"),
+      throttledBy: cState?.throttledBy ?? null,
+      euvUnlocked: cState?.euvUnlocked ?? false,
+      materialsUnlocked: cState?.materialsUnlocked ?? false,
       twhYear: info.twhYear,
       dcGw: info.dcGw,
       gridStable: info.gridStable,
       gridHeadroomGw: cState?.gridHeadroomGw ?? 0,
       gridUsedGw: cState?.gridUsedGw ?? 0,
       waterStress: info.waterStress,
+      waterNote: info.waterNote,
       waterBudgetMm3Mo: cState?.waterBudgetMm3Mo ?? 0,
       waterUsedMm3Mo: cState?.waterUsedMm3Mo ?? 0,
       euv: info.euv,
@@ -802,6 +897,7 @@ export function serializeSimContextForAgent(s: SimState): string {
       copperMt: info.copperMt,
       goldT: info.goldT,
       plasticShare: info.plasticShare,
+      takeoverNote: info.takeoverNote,
       activeDefenseLock: def ? `${def.type}: ${def.reason}` : null,
     };
   });
@@ -809,10 +905,11 @@ export function serializeSimContextForAgent(s: SimState): string {
   return JSON.stringify(
     {
       month: s.month,
-      maxMonths: 36,
+      maxMonths: RULE_THRESHOLDS.maxMonths,
       base: s.base,
       rules: s.rules,
       constraintsActive: areConstraintsActive(s.rules),
+      ruleThresholds: RULE_THRESHOLDS,
       metrics: {
         activeComputeGw: s.activeGw,
         elecTwhMo: s.elecTwhMo,
@@ -823,15 +920,22 @@ export function serializeSimContextForAgent(s: SimState): string {
       cloningGates: s.cloningGates,
       stockpiles: s.stockpiles,
       activeBlockades: s.defendedNodes,
-      recentTurns: s.agentHistory.slice(-5).map((h) => ({
+      recentTurns: s.agentHistory.slice(-12).map((h) => ({
         month: h.month,
         targetCountryId: h.targetCountryId,
         targetName: h.targetName,
         actionType: h.actionType,
         outcome: h.outcome,
+        blockedBy: h.blockedBy,
         reason: h.reason,
+        reachDelta: h.reachDelta,
+        gwDelta: h.gwDelta,
+        robotsDelta: h.robotsDelta,
+        defenseTarget: h.defenseTarget,
         defenseAction: h.defenseAction,
+        defenseReasoning: h.defenseReasoning,
       })),
+      recentLogs: s.logs.slice(0, 30),
       countries,
     },
     null,

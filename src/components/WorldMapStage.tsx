@@ -3,7 +3,7 @@ import * as d3 from "d3";
 import { feature } from "topojson-client";
 import { ChevronDown, ChevronUp, Play, SlidersHorizontal, Square, StepForward } from "lucide-react";
 import worldAtlas from "world-atlas/countries-110m.json";
-import { COUNTRY_DATA, OFFGRID_AFRICA_IDS } from "../data/countries.ts";
+import { COUNTRY_DATA, OFFGRID_AFRICA_IDS, getRegionMetadata } from "../data/countries.ts";
 import { areConstraintsActive } from "../sim/engine.ts";
 import type {
   AgentSettingsConfig,
@@ -104,7 +104,7 @@ function getCountryColor(
   theme: "light" | "dark"
 ): string {
   const id = String(idRaw ?? "").padStart(3, "0");
-  const info = COUNTRY_DATA[id];
+  const info = getRegionMetadata(id);
   const neutralLand = theme === "light" ? "#cbd5e1" : "#1e293b";
   const offgridLand = theme === "light" ? "#94a3b8" : "#0f172a";
 
@@ -120,7 +120,8 @@ function getCountryColor(
   }
 
   if (sim.layer === "electricity") {
-    if (!info) return OFFGRID_AFRICA_IDS.has(id) ? offgridLand : neutralLand;
+    if (!info) return neutralLand;
+    if (OFFGRID_AFRICA_IDS.has(id) && !COUNTRY_DATA[id]) return offgridLand;
     if (info.twhYear >= 4000) return "#facc15";
     if (info.twhYear >= 1000) return "#eab308";
     if (info.twhYear >= 400) return "#ca8a04";
@@ -145,7 +146,14 @@ function getCountryColor(
   if (sim.layer === "materials") {
     if (!info) return neutralLand;
     if (info.ironMt >= 250 || info.copperMt >= 2.5 || info.goldT >= 250) return "#f59e0b";
-    if (info.plasticShare && info.plasticShare.includes("Top 3")) return "#10b981";
+    if (
+      info.plasticShare &&
+      (info.plasticShare.includes("Top 3") ||
+        info.plasticShare.includes("#1") ||
+        info.plasticShare.includes("Major"))
+    ) {
+      return "#10b981";
+    }
     return theme === "light" ? "#64748b" : "#475569";
   }
 
@@ -259,7 +267,7 @@ export const WorldMapStage: React.FC<WorldMapStageProps> = ({
     });
   };
 
-  const hoveredCountry = hoverInfo ? COUNTRY_DATA[hoverInfo.id] : undefined;
+  const hoveredCountry = hoverInfo ? getRegionMetadata(hoverInfo.id) : undefined;
 
   return (
     <section className="relative w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">

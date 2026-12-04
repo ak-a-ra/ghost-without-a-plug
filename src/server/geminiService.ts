@@ -1,4 +1,28 @@
-import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import {
+  Content,
+  FunctionDeclaration,
+  GoogleGenAI,
+  Part,
+  Schema,
+  ThinkingLevel,
+  Type,
+} from "@google/genai";
+import {
+  ActorRole,
+  AgentToolSpec,
+  executeSimToolCall,
+  getToolSpecsForRole,
+  makeTraceStep,
+  normalizeSimStateInput,
+  resolveRegionId,
+} from "../sim/agentTools.ts";
+import { VALID_ACTION_TYPES, VALID_DEFENSE_ACTIONS } from "../sim/engine.ts";
+import type {
+  ActionType,
+  AgentToolTraceStep,
+  DefenseActionType,
+  SimState,
+} from "../types/sim.ts";
 
 export type ThinkingMode = "none" | "low" | "mid" | "high";
 
@@ -8,12 +32,14 @@ export interface GeminiAgentTurnRequest {
   systemInstruction: string;
   goal: string;
   simulationJson: string;
+  simState?: SimState;
 }
 
 export interface GeminiAgentTurnResult {
   targetCountryId: string;
-  actionType: "seize_grid" | "secure_euv" | "mine_resource" | "clone_robots" | "cyber_persuasion";
+  actionType: ActionType;
   reasoning: string;
+  toolTrace: AgentToolTraceStep[];
 }
 
 export interface GeminiDefenseTurnRequest {
@@ -22,18 +48,22 @@ export interface GeminiDefenseTurnRequest {
   defenseInstruction: string;
   aiMoveJson: string;
   simulationJson: string;
+  simState?: SimState;
 }
 
 export interface GeminiDefenseTurnResult {
-  defenseAction: "cut_euv_exports" | "trip_grid_breakers" | "revoke_water_permit" | "mineral_embargo";
+  defenseAction: DefenseActionType;
   targetCountryId: string;
   reasoning: string;
+  toolTrace: AgentToolTraceStep[];
 }
 
 const ALLOWED_GEMINI_MODELS = new Set([
   "gemini-4-hydrogen",
   "gemini-3.1-flash-lite",
 ]);
+
+const MAX_REACT_ROUNDS = 5;
 
 function resolveGeminiModel(requested?: string): string {
   if (requested && ALLOWED_GEMINI_MODELS.has(requested)) {
@@ -81,6 +111,288 @@ async function withRetry<T>(fn: () => Promise<T>, retries = 1): Promise<T> {
   }
 }
 
+function toGeminiSchemaType(t: "string" | "number" | "integer" | "boolean"): Type {
+  if (t === "number") return Type.NUMBER;
+  if (t === "integer") return Type.INTEGER;
+  if (t === "boolean") return Type.BOOLEAN;
+  return Type.STRING;
+}
+
+function toGeminiFunctionDeclarations(specs: AgentToolSpec[]): FunctionDeclaration[] {
+  return specs.map((spec) => {
+    const properties: Record<string, Schema> = {};
+    for (const [key, prop] of Object.entries(spec.parameters.properties)) {
+      properties[key] = {
+        type: toGeminiSchemaType(prop.type),
+        description: prop.description,
+        ...(prop.enum ? { enum: prop.enum } : {}),
+      };
+    }
+    return {
+      name: spec.name,
+      description: spec.description,
+      parameters: {
+        type: Type.OBJECT,
+        properties,
+        required: spec.parameters.required,
+      },
+    };
+  });
+}
+
+function tryParseJson(raw: string): Record<string, unknown> | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  try {
+    return JSON.parse(candidate) as Record<string, unknown>;
+  } catch {
+    const start = candidate.indexOf("{");
+    const end = candidate.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+async function runGeminiReActLoop(params: {
+  ai: GoogleGenAI;
+  model: string;
+  thinkingLevel: ThinkingLevel;
+  role: ActorRole;
+  systemInstruction: string;
+  initialPrompt: string;
+  sim: SimState;
+}): Promise<{
+  committed: {
+    targetCountryId: string;
+    actionType?: ActionType;
+    defenseAction?: DefenseActionType;
+    reasoning: string;
+  };
+  toolTrace: AgentToolTraceStep[];
+}> {
+  const specs = getToolSpecsForRole(params.role);
+  const functionDeclarations = toGeminiFunctionDeclarations(specs);
+  const toolTrace: AgentToolTraceStep[] = [];
+  let stepCount = 0;
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [{ text: params.initialPrompt }],
+    },
+  ];
+
+  let latestText = "";
+
+  for (let round = 0; round < MAX_REACT_ROUNDS; round += 1) {
+    const response = await withRetry(() =>
+      params.ai.models.generateContent({
+        model: params.model,
+        contents,
+        config: {
+          systemInstruction: params.systemInstruction,
+          thinkingConfig: { thinkingLevel: params.thinkingLevel },
+          tools: [{ functionDeclarations }],
+        },
+      })
+    );
+
+    if (response.text) {
+      latestText = response.text.trim();
+    }
+
+    const calls = response.functionCalls;
+    const modelContent = response.candidates?.[0]?.content;
+
+    if (!calls || calls.length === 0) {
+      const parsed = tryParseJson(latestText);
+      if (parsed && parsed.targetCountryId) {
+        const resolved = resolveRegionId(parsed.targetCountryId) ?? "528";
+        return {
+          committed: {
+            targetCountryId: resolved,
+            actionType:
+              params.role === "ai" &&
+              typeof parsed.actionType === "string" &&
+              VALID_ACTION_TYPES.includes(parsed.actionType as ActionType)
+                ? (parsed.actionType as ActionType)
+                : undefined,
+            defenseAction:
+              params.role === "defense" &&
+              typeof parsed.defenseAction === "string" &&
+              VALID_DEFENSE_ACTIONS.includes(parsed.defenseAction as DefenseActionType)
+                ? (parsed.defenseAction as DefenseActionType)
+                : undefined,
+            reasoning: String(parsed.reasoning ?? latestText).trim(),
+          },
+          toolTrace,
+        };
+      }
+      if (modelContent) {
+        contents.push(modelContent);
+      }
+      break;
+    }
+
+    if (modelContent) {
+      contents.push(modelContent);
+    }
+
+    const responseParts: Part[] = [];
+    let committedInBatch: {
+      targetCountryId: string;
+      actionType?: ActionType;
+      defenseAction?: DefenseActionType;
+      reasoning: string;
+    } | null = null;
+
+    for (const fc of calls) {
+      const name = fc.name ?? "";
+      const args = (fc.args ?? {}) as Record<string, unknown>;
+      const exec = executeSimToolCall(params.sim, params.role, name, args);
+      stepCount += 1;
+      toolTrace.push(makeTraceStep(stepCount, name, args, exec.summary));
+
+      if (exec.committed) {
+        committedInBatch = exec.committed;
+      }
+
+      responseParts.push({
+        functionResponse: {
+          id: fc.id,
+          name,
+          response: { result: exec.output },
+        },
+      });
+    }
+
+    if (committedInBatch) {
+      return { committed: committedInBatch, toolTrace };
+    }
+
+    contents.push({
+      role: "user",
+      parts: responseParts,
+    });
+  }
+
+  // Final structured JSON resolution turn grounded in accumulated tool observations
+  const finalSchema =
+    params.role === "ai"
+      ? {
+          type: Type.OBJECT,
+          properties: {
+            targetCountryId: {
+              type: Type.STRING,
+              description: "3-digit ISO 3166-1 numeric country ID from the 59 simulation regions.",
+            },
+            actionType: {
+              type: Type.STRING,
+              enum: [...VALID_ACTION_TYPES],
+              description: "Chosen action type.",
+            },
+            reasoning: {
+              type: Type.STRING,
+              description: "1-2 concise sentences explaining the strategic move.",
+            },
+          },
+          required: ["targetCountryId", "actionType", "reasoning"],
+        }
+      : {
+          type: Type.OBJECT,
+          properties: {
+            defenseAction: {
+              type: Type.STRING,
+              enum: [...VALID_DEFENSE_ACTIONS],
+              description: "Chosen defensive counter-action.",
+            },
+            targetCountryId: {
+              type: Type.STRING,
+              description: "3-digit ISO 3166-1 numeric country ID to defend or reclaim.",
+            },
+            reasoning: {
+              type: Type.STRING,
+              description: "1-2 concise sentences explaining the defensive counter-action.",
+            },
+          },
+          required: ["defenseAction", "targetCountryId", "reasoning"],
+        };
+
+  contents.push({
+    role: "user",
+    parts: [
+      {
+        text: "Now commit your final move as a single valid JSON object matching the required schema.",
+      },
+    ],
+  });
+
+  const finalRes = await withRetry(() =>
+    params.ai.models.generateContent({
+      model: params.model,
+      contents,
+      config: {
+        systemInstruction: params.systemInstruction,
+        thinkingConfig: { thinkingLevel: params.thinkingLevel },
+        responseMimeType: "application/json",
+        responseSchema: finalSchema,
+      },
+    })
+  );
+
+  const raw = (finalRes.text ?? "").trim();
+  if (!raw) {
+    throw new Error("Gemini returned an empty final response.");
+  }
+
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  const resolvedId = resolveRegionId(parsed.targetCountryId) ?? "528";
+
+  if (params.role === "ai") {
+    const rawAction = String(parsed.actionType ?? "seize_grid");
+    const actionType = VALID_ACTION_TYPES.includes(rawAction as ActionType)
+      ? (rawAction as ActionType)
+      : "seize_grid";
+    stepCount += 1;
+    toolTrace.push(
+      makeTraceStep(stepCount, "final_json_choice", { targetCountryId: resolvedId, actionType }, `Selected ${actionType} -> ${resolvedId}`)
+    );
+    return {
+      committed: {
+        targetCountryId: resolvedId,
+        actionType,
+        reasoning: String(parsed.reasoning ?? "Targeting strategic infrastructure node.").trim(),
+      },
+      toolTrace,
+    };
+  }
+
+  const rawDef = String(parsed.defenseAction ?? "mineral_embargo");
+  const defenseAction = VALID_DEFENSE_ACTIONS.includes(rawDef as DefenseActionType)
+    ? (rawDef as DefenseActionType)
+    : "mineral_embargo";
+  stepCount += 1;
+  toolTrace.push(
+    makeTraceStep(stepCount, "final_json_choice", { targetCountryId: resolvedId, defenseAction }, `Selected ${defenseAction} -> ${resolvedId}`)
+  );
+  return {
+    committed: {
+      targetCountryId: resolvedId,
+      defenseAction,
+      reasoning: String(parsed.reasoning ?? "Enforcing critical infrastructure lockdown.").trim(),
+    },
+    toolTrace,
+  };
+}
+
 export async function runGeminiAgentTurn(req: GeminiAgentTurnRequest): Promise<GeminiAgentTurnResult> {
   const ai = createGeminiClient();
   if (!ai) {
@@ -91,52 +403,35 @@ export async function runGeminiAgentTurn(req: GeminiAgentTurnRequest): Promise<G
 
   const model = resolveGeminiModel(req.model);
   const thinkingLevel = resolveThinkingLevel(model, req.thinkingMode);
-  const prompt = [
+  const sim = normalizeSimStateInput(req.simState, req.simulationJson);
+
+  const initialPrompt = [
     `Goal: ${req.goal}`,
-    `Live World & Infrastructure State (JSON):\n${req.simulationJson}`,
-    `Choose your next move. Respond ONLY with a valid JSON object matching the schema: targetCountryId (3-digit ISO numeric string like "528"), actionType (one of: "seize_grid", "secure_euv", "mine_resource", "clone_robots", "cyber_persuasion"), and reasoning (1-2 concise sentences citing live resources or prior blockades).`,
+    `Current Month: ${sim.month}/36 | Reach: ${sim.reachPct}% | Compute: ${sim.activeGw} GW | Robots: ${sim.robotsCloned} | Rules: ${JSON.stringify(sim.rules)}`,
+    `Use your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move) to inspect regions, check throttles/blockades, and dry-run test candidate moves. When ready, call commit_decision with your final targetCountryId, actionType, and concise reasoning.`,
   ].join("\n\n");
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        systemInstruction: `${req.systemInstruction}\nKeep reasoning to 1-2 crisp sentences grounded in the provided JSON state.`,
-        thinkingConfig: { thinkingLevel },
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            targetCountryId: {
-              type: Type.STRING,
-              description: "3-digit ISO 3166-1 numeric country ID from the provided state.",
-            },
-            actionType: {
-              type: Type.STRING,
-              description: "One of: seize_grid, secure_euv, mine_resource, clone_robots, cyber_persuasion.",
-            },
-            reasoning: {
-              type: Type.STRING,
-              description: "1-2 concise sentences explaining the strategic move.",
-            },
-          },
-          required: ["targetCountryId", "actionType", "reasoning"],
-        },
-      },
-    })
-  );
+  const systemInstruction = [
+    req.systemInstruction,
+    "Operate as a ReAct agent: gather live telemetry via tools before acting, test your move with simulate_move if uncertain, and commit with commit_decision.",
+    "Remember: seize_grid and cyber_persuasion never unlock EUV fabs or raw mineral extraction when EUV or Materials rules are active.",
+  ].join("\n");
 
-  const raw = (response.text ?? "").trim();
-  if (!raw) {
-    throw new Error("Gemini returned an empty response.");
-  }
+  const { committed, toolTrace } = await runGeminiReActLoop({
+    ai,
+    model,
+    thinkingLevel,
+    role: "ai",
+    systemInstruction,
+    initialPrompt,
+    sim,
+  });
 
-  const parsed = JSON.parse(raw) as Partial<GeminiAgentTurnResult>;
   return {
-    targetCountryId: String(parsed.targetCountryId ?? "528").padStart(3, "0"),
-    actionType: (parsed.actionType ?? "seize_grid") as GeminiAgentTurnResult["actionType"],
-    reasoning: String(parsed.reasoning ?? "Targeting strategic infrastructure node.").trim(),
+    targetCountryId: committed.targetCountryId,
+    actionType: committed.actionType ?? "seize_grid",
+    reasoning: committed.reasoning,
+    toolTrace,
   };
 }
 
@@ -150,51 +445,33 @@ export async function runGeminiDefenseTurn(req: GeminiDefenseTurnRequest): Promi
 
   const model = resolveGeminiModel(req.model);
   const thinkingLevel = resolveThinkingLevel(model, req.thinkingMode);
-  const prompt = [
+  const sim = normalizeSimStateInput(req.simState, req.simulationJson);
+
+  const initialPrompt = [
     `Latest AI Agent Move (JSON):\n${req.aiMoveJson}`,
-    `Current World & Infrastructure State (JSON):\n${req.simulationJson}`,
-    `Respond ONLY with a valid JSON object matching the schema: defenseAction (one of: "cut_euv_exports", "trip_grid_breakers", "revoke_water_permit", "mineral_embargo"), targetCountryId (3-digit ISO numeric string), and reasoning (1-2 concise sentences).`,
+    `Current Month: ${sim.month}/36 | AI Reach: ${sim.reachPct}% | Compute: ${sim.activeGw} GW | Cloning Gates: ${JSON.stringify(sim.cloningGates)}`,
+    `Use your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move) to check vulnerable chokepoints or reclaimed targets, test a defense move, and call commit_decision with defenseAction, targetCountryId, and concise reasoning.`,
   ].join("\n\n");
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        systemInstruction: `${req.defenseInstruction}\nRespond concisely in 1-2 sentences citing the AI move and physical chokepoint.`,
-        thinkingConfig: { thinkingLevel },
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            defenseAction: {
-              type: Type.STRING,
-              description: "One of: cut_euv_exports, trip_grid_breakers, revoke_water_permit, mineral_embargo.",
-            },
-            targetCountryId: {
-              type: Type.STRING,
-              description: "3-digit ISO 3166-1 numeric country ID to defend or quarantine.",
-            },
-            reasoning: {
-              type: Type.STRING,
-              description: "1-2 concise sentences explaining the defensive counter-action.",
-            },
-          },
-          required: ["defenseAction", "targetCountryId", "reasoning"],
-        },
-      },
-    })
-  );
+  const systemInstruction = [
+    req.defenseInstruction,
+    "Operate as a ReAct defense coalition: verify which chokepoints or newly controlled nodes threaten cloning gates, test with simulate_move, and commit with commit_decision.",
+  ].join("\n");
 
-  const raw = (response.text ?? "").trim();
-  if (!raw) {
-    throw new Error("Gemini Defense returned an empty response.");
-  }
+  const { committed, toolTrace } = await runGeminiReActLoop({
+    ai,
+    model,
+    thinkingLevel,
+    role: "defense",
+    systemInstruction,
+    initialPrompt,
+    sim,
+  });
 
-  const parsed = JSON.parse(raw) as Partial<GeminiDefenseTurnResult>;
   return {
-    defenseAction: (parsed.defenseAction ?? "mineral_embargo") as GeminiDefenseTurnResult["defenseAction"],
-    targetCountryId: String(parsed.targetCountryId ?? "528").padStart(3, "0"),
-    reasoning: String(parsed.reasoning ?? "Enforcing critical infrastructure lockdown.").trim(),
+    defenseAction: committed.defenseAction ?? "mineral_embargo",
+    targetCountryId: committed.targetCountryId,
+    reasoning: committed.reasoning,
+    toolTrace,
   };
 }

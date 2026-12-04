@@ -72,6 +72,28 @@ export const AgentConfigPanel: React.FC<AgentConfigPanelProps> = ({
             </p>
           </div>
 
+          {/* REST Engine Status Banner */}
+          <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg text-xs">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                REST Engine Session Access:
+              </span>
+              <span className="font-mono text-blue-600 dark:text-blue-400 font-bold">
+                default
+              </span>
+              <span className="text-slate-400">·</span>
+              <span className="text-slate-500">
+                Synchronized with /api/v1/sim/sessions/default
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 shrink-0">
+              <span>GET / PUT /api/v1/sim/sessions/default/config</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Active</span>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"

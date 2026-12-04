@@ -18,15 +18,18 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ entries, onClearLo
 
   const handleCopyMarkdown = async () => {
     const md = [
-      "| Month | Actor | Target | Compute / Reach | Action | Decision & Physical Outcome |",
+      "| Month | Actor | Target | Compute / Reach | Action | Decision, ReAct Trace & Physical Outcome |",
       "|---|---|---|---|---|---|",
       ...entries
         .slice()
         .reverse()
-        .map(
-          (e) =>
-            `| Mo ${e.month} | ${e.actor.replace(/\|/g, "/")} | ${e.target.replace(/\|/g, "/")} | ${e.compute} GW / ${e.reach}% | ${e.actionTag} | ${e.text.replace(/\|/g, "/")} |`
-        ),
+        .map((e) => {
+          const traceNote =
+            e.toolTrace && e.toolTrace.length > 0
+              ? ` [Tools: ${e.toolTrace.map((t) => `${t.tool}(${t.argsSummary})`).join(" -> ")}]`
+              : "";
+          return `| Mo ${e.month} | ${e.actor.replace(/\|/g, "/")} | ${e.target.replace(/\|/g, "/")} | ${e.compute} GW / ${e.reach}% | ${e.actionTag} | ${(e.text + traceNote).replace(/\|/g, "/")} |`;
+        }),
     ].join("\n");
 
     try {
@@ -148,6 +151,24 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ entries, onClearLo
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                           Prompt focus: {entry.promptSummary}
                         </div>
+                      )}
+                      {entry.toolTrace && entry.toolTrace.length > 0 && (
+                        <details className="mt-1.5">
+                          <summary className="cursor-pointer font-mono text-[11px] text-cyan-700 dark:text-cyan-400 hover:underline select-none">
+                            ReAct Tool Trace ({entry.toolTrace.length} step{entry.toolTrace.length > 1 ? "s" : ""})
+                          </summary>
+                          <div className="mt-1 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2 space-y-1 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                            {entry.toolTrace.map((t) => (
+                              <div key={`${entry.id}-trace-${t.step}`}>
+                                <span className="font-semibold text-slate-900 dark:text-white">
+                                  #{t.step} {t.tool}
+                                </span>
+                                <span className="text-slate-500 dark:text-slate-400">({t.argsSummary})</span>
+                                <span> -&gt; {t.resultSummary}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
                       )}
                     </td>
                   </tr>

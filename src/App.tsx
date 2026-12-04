@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Map, Menu, Moon, ScrollText, Settings, Sun } from "lucide-react";
+import { Check, ChevronDown, Code2, Map, Menu, Moon, ScrollText, Settings, Sun } from "lucide-react";
 import {
   advanceMonthAndApplyPhysics,
   areConstraintsActive,
@@ -9,13 +9,20 @@ import {
   getTargetName,
 } from "./sim/engine.ts";
 import {
+  advanceRestMonth,
   chooseFallbackDefenseMove,
+  executeRestAction,
+  fetchRestSession,
   fetchServerAgentStatus,
+  fetchSessionConfig,
   requestAgentTurn,
   requestDefenseTurn,
+  resetRestSession,
+  updateSessionConfig,
 } from "./services/agentClient.ts";
 import { WorldMapStage } from "./components/WorldMapStage.tsx";
 import { BottomDock } from "./components/BottomDock.tsx";
+import { ApiExplorerView } from "./components/ApiExplorerView.tsx";
 import {
   AgentConfigPanel,
   DEFAULT_DEFENSE_INSTRUCTION,
@@ -35,7 +42,7 @@ import type {
 const ONE_MINUTE_MS = 60_000;
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<"sim" | "settings" | "logs">("sim");
+  const [activeTab, setActiveTab] = useState<"sim" | "api" | "settings" | "logs">("sim");
   const [navMenuOpen, setNavMenuOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     typeof document !== "undefined" && document.documentElement.classList.contains("dark")
@@ -82,6 +89,18 @@ export function App() {
   useEffect(() => {
     fetchServerAgentStatus().then((status) => {
       setGeminiConfigured(status.geminiConfigured);
+    });
+    fetchRestSession("default").then((res) => {
+      if (res.state) {
+        setSim(res.state);
+        simRef.current = res.state;
+      }
+    });
+    fetchSessionConfig("default").then((res) => {
+      if (res.config) {
+        setConfig(res.config);
+        configRef.current = res.config;
+      }
     });
   }, []);
 
@@ -161,7 +180,8 @@ export function App() {
       actionTag: string,
       text: string,
       snapshot: SimState,
-      promptSummary?: string
+      promptSummary?: string,
+      toolTrace?: AuditLogEntry["toolTrace"]
     ) => {
       const entry: AuditLogEntry = {
         id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -174,6 +194,7 @@ export function App() {
         actionTag,
         text,
         promptSummary,
+        toolTrace,
       };
       setAuditEntries((prev) => [entry, ...prev]);
     },
@@ -214,12 +235,13 @@ export function App() {
         const stepped = advanceMonthAndApplyPhysics(simRef.current);
         simRef.current = stepped;
         setSim(stepped);
+        advanceRestMonth("default", 1).catch(() => {});
 
         const warnHandler = (warnMsg: string) => {
           appendAudit("System Notice", "warn", "-", "fallback", warnMsg, simRef.current);
         };
 
-        // 2. AI Agent structured JSON turn (counts as 1 API call if remote mode)
+        // 2. AI Agent ReAct turn (counts as 1 API turn against rate limit)
         if (usesRemoteApi) {
           recordApiCall();
         }
@@ -228,10 +250,18 @@ export function App() {
           targetCountryId: aiDecision.targetCountryId,
           actionType: aiDecision.actionType,
           reasoning: aiDecision.reasoning,
+          toolTrace: aiDecision.toolTrace,
         });
 
         simRef.current = postAiState;
         setSim(postAiState);
+
+        executeRestAction("default", {
+          role: "ai",
+          action: aiDecision.actionType,
+          targetRegion: aiDecision.targetCountryId,
+          agentTrace: aiDecision.toolTrace,
+        }).catch(() => {});
 
         const deltaParts: string[] = [];
         if (aiOutcome.reachDelta) deltaParts.push(`+${aiOutcome.reachDelta}% reach`);
@@ -257,10 +287,11 @@ export function App() {
           aiOutcome.actionType,
           `${aiDecision.reasoning} -> ${outcomeSummary}`,
           postAiState,
-          currentCfg.goal.slice(0, 90)
+          currentCfg.goal.slice(0, 90),
+          aiDecision.toolTrace
         );
 
-        // 3. Human Gov Defense AI structured JSON turn
+        // 3. Human Gov Defense ReAct turn (counts as 1 API turn against rate limit)
         if (currentCfg.defenseEnabled) {
           let defDecision;
           const postStatus = syncRateStats();
@@ -309,17 +340,25 @@ export function App() {
             defenseAction: defDecision.defenseAction,
             targetCountryId: defDecision.targetCountryId,
             reasoning: defDecision.reasoning,
+            toolTrace: defDecision.toolTrace,
           });
 
           simRef.current = defEval.nextState;
           setSim(defEval.nextState);
+
+          executeRestAction("default", {
+            role: "defense",
+            action: defDecision.defenseAction,
+            targetRegion: defDecision.targetCountryId,
+            agentTrace: defDecision.toolTrace,
+          }).catch(() => {});
 
           const defActorLabel =
             defDecision.source === "gemini"
               ? "Human Gov Defense (Gemini)"
               : defDecision.source === "openai"
                 ? "Human Gov Defense (API)"
-                : "Human Gov Defense";
+                : "Human Gov Defense (Fallback)";
 
           appendAudit(
             defActorLabel,
@@ -328,7 +367,8 @@ export function App() {
             defDecision.defenseAction,
             defEval.msg,
             defEval.nextState,
-            currentCfg.defenseInstruction.slice(0, 90)
+            currentCfg.defenseInstruction.slice(0, 90),
+            defDecision.toolTrace
           );
         }
 
@@ -368,28 +408,35 @@ export function App() {
 
   const handleReset = () => {
     setIsRunning(false);
+    setAuditEntries([]);
     const fresh = createInitialSimState(sim.base, sim.rules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
+    resetRestSession("default", { base: sim.base, rules: sim.rules }).catch(() => {});
   };
 
   const handleBaseChange = (base: BaseId) => {
     setIsRunning(false);
+    setAuditEntries([]);
     const fresh = createInitialSimState(base, sim.rules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
+    resetRestSession("default", { base, rules: sim.rules }).catch(() => {});
   };
 
   const handleRuleChange = (key: keyof RulesConfig, enabled: boolean) => {
     setIsRunning(false);
+    setAuditEntries([]);
     const nextRules = { ...sim.rules, [key]: enabled };
     const fresh = createInitialSimState(sim.base, nextRules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
+    resetRestSession("default", { base: sim.base, rules: nextRules }).catch(() => {});
   };
 
   const handleToggleFantasy = () => {
     setIsRunning(false);
+    setAuditEntries([]);
     const target = !areConstraintsActive(sim.rules);
     const nextRules: RulesConfig = {
       grid: target,
@@ -400,6 +447,7 @@ export function App() {
     const fresh = createInitialSimState(sim.base, nextRules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
+    resetRestSession("default", { base: sim.base, rules: nextRules }).catch(() => {});
   };
 
   const handleLayerChange = (layer: MapLayer) => {
@@ -441,19 +489,20 @@ export function App() {
   };
 
   const navItems: Array<{
-    id: "sim" | "settings" | "logs";
+    id: "sim" | "api" | "settings" | "logs";
     label: string;
     icon: typeof Map;
     count?: number;
   }> = [
     { id: "sim", label: "2D Map Simulator", icon: Map },
+    { id: "api", label: "REST API Explorer", icon: Code2 },
     { id: "settings", label: "Setting", icon: Settings },
     { id: "logs", label: "AI Audit Logs", icon: ScrollText, count: auditEntries.length },
   ];
 
   const activeNavItem = navItems.find((item) => item.id === activeTab) ?? navItems[0];
 
-  const handleSelectNavTab = (tabId: "sim" | "settings" | "logs") => {
+  const handleSelectNavTab = (tabId: "sim" | "api" | "settings" | "logs") => {
     setActiveTab(tabId);
     setNavMenuOpen(false);
   };
@@ -607,8 +656,15 @@ export function App() {
             sim={sim}
             config={config}
             feedEntries={auditEntries}
+            geminiConfigured={geminiConfigured}
             onOpenSettings={() => setActiveTab("settings")}
           />
+        </main>
+      )}
+
+      {activeTab === "api" && (
+        <main className="max-w-7xl w-full mx-auto flex-1 p-4">
+          <ApiExplorerView currentSessionId="default" />
         </main>
       )}
 
@@ -621,15 +677,23 @@ export function App() {
           turnInFlight={turnInFlight}
           callsLastMin={callsLastMin}
           rateLimitWaitSec={rateLimitWaitSec}
-          onConfigChange={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
-          onResetPrompts={() =>
-            setConfig((prev) => ({
-              ...prev,
+          onConfigChange={(patch) => {
+            setConfig((prev) => {
+              const next = { ...prev, ...patch };
+              configRef.current = next;
+              return next;
+            });
+            updateSessionConfig("default", patch).catch(() => {});
+          }}
+          onResetPrompts={() => {
+            const resetPatch = {
               systemInstruction: DEFAULT_SYSTEM_INSTRUCTION,
               goal: DEFAULT_GOAL,
               defenseInstruction: DEFAULT_DEFENSE_INSTRUCTION,
-            }))
-          }
+            };
+            setConfig((prev) => ({ ...prev, ...resetPatch }));
+            updateSessionConfig("default", resetPatch).catch(() => {});
+          }}
           onStartStop={handleStartStop}
           onStepTurn={handleStepTurn}
           onToggleSpeed={handleToggleSpeed}

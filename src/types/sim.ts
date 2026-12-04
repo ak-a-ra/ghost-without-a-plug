@@ -52,6 +52,13 @@ export interface DefenseLock {
   month: number;
 }
 
+export interface AgentToolTraceStep {
+  step: number;
+  tool: string;
+  argsSummary: string;
+  resultSummary: string;
+}
+
 export interface CountryRuntime {
   id: string;
   status: CountryStatus;
@@ -60,6 +67,8 @@ export interface CountryRuntime {
   waterBudgetMm3Mo: number;
   waterUsedMm3Mo: number;
   throttledBy: "grid" | "water" | null;
+  euvUnlocked: boolean;
+  materialsUnlocked: boolean;
 }
 
 export interface CloningGates {
@@ -105,9 +114,11 @@ export interface AgentHistoryEntry {
   reachDelta: number;
   gwDelta: number;
   robotsDelta: number;
+  toolTrace?: AgentToolTraceStep[];
   defenseTarget: string | null;
   defenseAction: DefenseActionType | null;
   defenseReasoning: string | null;
+  defenseToolTrace?: AgentToolTraceStep[];
 }
 
 export interface AuditLogEntry {
@@ -121,6 +132,7 @@ export interface AuditLogEntry {
   actionTag: string;
   text: string;
   promptSummary?: string;
+  toolTrace?: AgentToolTraceStep[];
 }
 
 export interface LastAgentMove {
@@ -158,6 +170,7 @@ export interface AgentTurnDecision {
   actionType: ActionType;
   reasoning: string;
   source: "gemini" | "openai" | "fallback";
+  toolTrace?: AgentToolTraceStep[];
 }
 
 export interface DefenseTurnDecision {
@@ -165,6 +178,7 @@ export interface DefenseTurnDecision {
   targetCountryId: string;
   reasoning: string;
   source: "gemini" | "openai" | "fallback";
+  toolTrace?: AgentToolTraceStep[];
 }
 
 export type EngineMode = "gemini" | "openai" | "fallback";

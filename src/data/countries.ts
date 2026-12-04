@@ -359,11 +359,80 @@ export const COUNTRY_DATA: Record<string, CountryMetadata> = {
   },
 };
 
-export const OFFGRID_AFRICA_IDS = new Set([
-  "566", "180", "288", "404", "834", "800", "231", "729", "728", "148", "562", "466", "854", "686",
-  "324", "694", "430", "384", "768", "204", "120", "140", "178", "266", "226", "024", "894", "716",
-  "508", "454", "706", "232", "262", "710", "516", "072", "426", "748", "450", "646", "108",
-]);
+export const OFFGRID_AFRICA_NAMES: Record<string, string> = {
+  "566": "Nigeria",
+  "180": "DR Congo",
+  "288": "Ghana",
+  "404": "Kenya",
+  "834": "Tanzania",
+  "800": "Uganda",
+  "231": "Ethiopia",
+  "729": "Sudan",
+  "728": "South Sudan",
+  "148": "Chad",
+  "562": "Niger",
+  "466": "Mali",
+  "854": "Burkina Faso",
+  "686": "Senegal",
+  "324": "Guinea",
+  "694": "Sierra Leone",
+  "430": "Liberia",
+  "384": "Côte d'Ivoire",
+  "768": "Togo",
+  "204": "Benin",
+  "120": "Cameroon",
+  "140": "Central African Republic",
+  "178": "Republic of the Congo",
+  "266": "Gabon",
+  "226": "Equatorial Guinea",
+  "024": "Angola",
+  "894": "Zambia",
+  "716": "Zimbabwe",
+  "508": "Mozambique",
+  "454": "Malawi",
+  "706": "Somalia",
+  "232": "Eritrea",
+  "262": "Djibouti",
+  "710": "South Africa",
+  "516": "Namibia",
+  "072": "Botswana",
+  "426": "Lesotho",
+  "748": "eSwatini",
+  "450": "Madagascar",
+  "646": "Rwanda",
+  "108": "Burundi",
+};
+
+export const OFFGRID_AFRICA_IDS = new Set(Object.keys(OFFGRID_AFRICA_NAMES));
+
+export const ALL_REGIONS: Record<string, CountryMetadata> = (() => {
+  const combined: Record<string, CountryMetadata> = { ...COUNTRY_DATA };
+  for (const [id, name] of Object.entries(OFFGRID_AFRICA_NAMES)) {
+    if (!combined[id]) {
+      combined[id] = {
+        name,
+        role: "Off-Grid Deficit Zone",
+        twhYear: 4.5,
+        dcGw: 0.02,
+        waterNote: "Limited treated industrial cooling infrastructure",
+        euv: "None",
+        ironMt: 0,
+        copperMt: 0,
+        goldT: 0,
+        plasticShare: "None",
+        gridStable: false,
+        waterStress: "Infrastructure Deficit",
+        takeoverNote: `${name} sits inside Sub-Saharan Africa's ~600M off-grid deficit zone. Lacks reliable industrial grid capacity and treated cooling infrastructure for autonomous AI takeover.`,
+      };
+    }
+  }
+  return combined;
+})();
+
+export function getRegionMetadata(id: string): CountryMetadata | undefined {
+  const norm = String(id || "").padStart(3, "0");
+  return ALL_REGIONS[norm];
+}
 
 export const AGENT_TARGETS = [
   { id: "528", action: "Secure ASML EUV lithography in Netherlands to manufacture new AI chips", rule: "euv" },

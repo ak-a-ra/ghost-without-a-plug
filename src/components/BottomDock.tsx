@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { AlertTriangle, CheckCircle2, Lock, Settings } from "lucide-react";
-import { COUNTRY_DATA, OFFGRID_AFRICA_IDS } from "../data/countries.ts";
+import { OFFGRID_AFRICA_IDS, getRegionMetadata } from "../data/countries.ts";
 import { areConstraintsActive } from "../sim/engine.ts";
 import type { AgentSettingsConfig, AuditLogEntry, SimState } from "../types/sim.ts";
 
@@ -8,6 +8,7 @@ interface BottomDockProps {
   sim: SimState;
   config: AgentSettingsConfig;
   feedEntries: AuditLogEntry[];
+  geminiConfigured?: boolean;
   onOpenSettings: () => void;
 }
 
@@ -37,11 +38,12 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   sim,
   config,
   feedEntries,
+  geminiConfigured = false,
   onOpenSettings,
 }) => {
   const [dockTab, setDockTab] = useState<DockTab>("inspector");
 
-  const info = COUNTRY_DATA[sim.selectedId];
+  const info = getRegionMetadata(sim.selectedId);
   const cRuntime = sim.countryStates[sim.selectedId];
   const def = sim.defendedNodes[sim.selectedId];
   const liveStatus = formatStatusLabel(sim, sim.selectedId);
@@ -440,10 +442,14 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               </h4>
               <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                 {config.engineMode === "gemini"
-                  ? `Gemini · ${config.thinkingMode}`
+                  ? geminiConfigured
+                    ? `Gemini · ${config.thinkingMode}`
+                    : `Gemini · ${config.thinkingMode} (No key · Fallback active)`
                   : config.engineMode === "openai"
-                    ? "Custom OpenAI API"
-                    : "Fallback"}
+                    ? config.openaiApiKey || config.openaiEndpoint !== "https://api.openai.com/v1"
+                      ? "Custom OpenAI API"
+                      : "Custom OpenAI (No key · Fallback active)"
+                    : "Deterministic Fallback"}
               </span>
             </div>
             <div className="space-y-1.5 text-[11px] max-h-56 overflow-y-auto scrollbar-thin pr-1">
@@ -462,11 +468,27 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                         : "border-amber-200 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200";
                   return (
                     <div key={entry.id} className={`border ${cls} rounded-lg px-2.5 py-1.5 leading-snug`}>
-                      <span className="font-mono font-semibold">
-                        [Mo {entry.month} · {entry.actor}]
-                      </span>{" "}
-                      <span className="font-mono opacity-80">({entry.actionTag})</span>{" "}
-                      <span>{entry.text}</span>
+                      <div>
+                        <span className="font-mono font-semibold">
+                          [Mo {entry.month} · {entry.actor}]
+                        </span>{" "}
+                        <span className="font-mono opacity-80">({entry.actionTag})</span>{" "}
+                        <span>{entry.text}</span>
+                      </div>
+                      {entry.toolTrace && entry.toolTrace.length > 0 && (
+                        <details className="mt-1">
+                          <summary className="cursor-pointer font-mono text-[10px] opacity-80 hover:opacity-100 select-none">
+                            ReAct Tool Trace ({entry.toolTrace.length} step{entry.toolTrace.length > 1 ? "s" : ""})
+                          </summary>
+                          <div className="mt-1 pl-2 border-l border-current/25 space-y-0.5 font-mono text-[10px] opacity-90">
+                            {entry.toolTrace.map((t) => (
+                              <div key={`${entry.id}-step-${t.step}`}>
+                                #{t.step} {t.tool}({t.argsSummary}) -&gt; {t.resultSummary}
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      )}
                     </div>
                   );
                 })

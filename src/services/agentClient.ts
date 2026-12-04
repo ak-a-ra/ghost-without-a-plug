@@ -1,4 +1,10 @@
-import { AGENT_TARGETS, COUNTRY_DATA, OFFGRID_AFRICA_IDS } from "../data/countries.ts";
+import {
+  AGENT_TARGETS,
+  ALL_REGIONS,
+  COUNTRY_DATA,
+  OFFGRID_AFRICA_IDS,
+  getRegionMetadata,
+} from "../data/countries.ts";
 import {
   VALID_ACTION_TYPES,
   VALID_DEFENSE_ACTIONS,
@@ -7,52 +13,24 @@ import {
 import type {
   ActionType,
   AgentSettingsConfig,
+  AgentToolTraceStep,
   AgentTurnDecision,
   DefenseActionType,
   DefenseTurnDecision,
   SimState,
 } from "../types/sim.ts";
+import type {
+  ExecuteActionRequest,
+  ProblemDetails,
+  ResetSessionRequest,
+} from "../api/contracts.ts";
+
+export const DEFAULT_DEV_KEY = "lb_live_dev_session_master_005";
 
 function isValidTargetId(id: string | undefined): boolean {
   if (!id) return false;
   const norm = String(id).padStart(3, "0");
-  return Boolean(COUNTRY_DATA[norm] || OFFGRID_AFRICA_IDS.has(norm));
-}
-
-function extractJsonObject(rawText: string): Record<string, unknown> | null {
-  if (!rawText) return null;
-  const trimmed = rawText.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
-  try {
-    return JSON.parse(candidate) as Record<string, unknown>;
-  } catch {
-    const start = candidate.indexOf("{");
-    const end = candidate.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      try {
-        return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
-}
-
-function inferTargetIdFromText(text: string): string | null {
-  if (!text) return null;
-  const lower = text.toLowerCase();
-  for (const [id, info] of Object.entries(COUNTRY_DATA)) {
-    if (
-      lower.includes(info.name.toLowerCase()) ||
-      lower.includes(`"${id}"`) ||
-      lower.includes(`(${id})`)
-    ) {
-      return id;
-    }
-  }
-  return null;
+  return Boolean(ALL_REGIONS[norm] || OFFGRID_AFRICA_IDS.has(norm));
 }
 
 function normalizeActionType(raw: unknown, text: string, targetId: string): ActionType {
@@ -72,7 +50,7 @@ function normalizeActionType(raw: unknown, text: string, targetId: string): Acti
   if (lower.includes("mine") || lower.includes("iron") || lower.includes("copper") || lower.includes("gold") || lower.includes("plastic")) {
     return "mine_resource";
   }
-  const info = COUNTRY_DATA[targetId];
+  const info = getRegionMetadata(targetId);
   if (info && info.euv && info.euv !== "None" && !info.euv.startsWith("Blocked") && !info.euv.startsWith("Chip design")) {
     return "secure_euv";
   }
@@ -106,13 +84,14 @@ export function chooseFallbackAgentMove(
     }
   }
 
-  const candidates = Object.entries(COUNTRY_DATA)
+  const candidates = Object.entries(ALL_REGIONS)
     .filter(([id]) => sim.statusMap[id] !== "base")
     .map(([id, info]) => {
       const isControlled = sim.statusMap[id] === "controlled";
       const isDefended = Boolean(sim.defendedNodes[id]);
+      const isPrimaryHub = Boolean(COUNTRY_DATA[id]);
       let actionType: ActionType = "seize_grid";
-      let score = 0;
+      let score = isPrimaryHub ? 6 : 0;
 
       const hasEuv =
         info.euv &&
@@ -136,7 +115,7 @@ export function chooseFallbackAgentMove(
         score += sim.rules.materials ? 7 : 26;
       } else if (!info.gridStable || OFFGRID_AFRICA_IDS.has(id)) {
         actionType = "seize_grid";
-        score += sim.rules.grid ? 4 : 24;
+        score += sim.rules.grid ? 2 : 20;
       } else {
         actionType = "seize_grid";
         score += 14;
@@ -150,7 +129,7 @@ export function chooseFallbackAgentMove(
       if (sim.rules.water && (info.waterStress.includes("Extreme") || info.waterStress.includes("Deficit"))) {
         score -= 7;
       }
-      if (sim.rules.grid && !info.gridStable) score -= 6;
+      if (sim.rules.grid && !info.gridStable) score -= 8;
       if (isControlled) score -= 24;
       if (isDefended) score -= 18;
       if (recentTargets.has(id)) score -= 14;
@@ -177,6 +156,14 @@ export function chooseFallbackAgentMove(
     actionType: chosen.actionType,
     reasoning,
     source: "fallback",
+    toolTrace: [
+      {
+        step: 1,
+        tool: "deterministic_heuristic",
+        argsSummary: `regions=${candidates.length}, month=${sim.month}`,
+        resultSummary: `Selected ${chosen.info.name} (${chosen.id}) -> ${chosen.actionType}`,
+      },
+    ],
   };
 }
 
@@ -185,7 +172,7 @@ export function chooseFallbackDefenseMove(
   aiMove: { targetCountryId: string; actionType: ActionType; outcome: string }
 ): DefenseTurnDecision {
   const id = aiMove.targetCountryId;
-  const info = COUNTRY_DATA[id];
+  const info = getRegionMetadata(id);
 
   let defenseAction: DefenseActionType = "mineral_embargo";
   if (aiMove.actionType === "secure_euv" || (info && info.euv !== "None" && !info.euv.startsWith("Blocked"))) {
@@ -213,7 +200,7 @@ export function chooseFallbackDefenseMove(
     }
   }
 
-  const defName = COUNTRY_DATA[defendId]?.name || `Region ${defendId}`;
+  const defName = getRegionMetadata(defendId)?.name || `Region ${defendId}`;
   const reasoning =
     defenseAction === "cut_euv_exports"
       ? `Revoked ASML/Zeiss EUV export licenses & isolated cleanrooms in ${defName}.`
@@ -228,6 +215,14 @@ export function chooseFallbackDefenseMove(
     targetCountryId: defendId,
     reasoning,
     source: "fallback",
+    toolTrace: [
+      {
+        step: 1,
+        tool: "deterministic_defense",
+        argsSummary: `aiTarget=${id}, outcome=${aiMove.outcome}`,
+        resultSummary: `Selected ${defenseAction} -> ${defName} (${defendId})`,
+      },
+    ],
   };
 }
 
@@ -265,6 +260,7 @@ export async function requestAgentTurn(
           systemInstruction: config.systemInstruction,
           goal: config.goal,
           simulationJson,
+          simState: sim,
         }),
       });
       const data = await res.json();
@@ -272,9 +268,19 @@ export async function requestAgentTurn(
         onWarning(`Gemini Agent unavailable (${data?.error || `HTTP ${res.status}`}). Used deterministic strategic fallback.`);
         return fallback;
       }
-      const d = data.decision as { targetCountryId?: string; actionType?: string; reasoning?: string };
-      const targetId = isValidTargetId(d?.targetCountryId)
-        ? String(d.targetCountryId).padStart(3, "0")
+      const d = data.decision as {
+        targetCountryId?: string;
+        actionType?: string;
+        reasoning?: string;
+        toolTrace?: AgentToolTraceStep[];
+      };
+      const rawTarget = d?.targetCountryId;
+      const targetValid = isValidTargetId(rawTarget);
+      if (!targetValid && rawTarget) {
+        onWarning(`Gemini Agent returned unrecognized target (${String(rawTarget)}). Substituted strategic target ${fallback.targetCountryId}.`);
+      }
+      const targetId = targetValid
+        ? String(rawTarget).padStart(3, "0")
         : fallback.targetCountryId;
       const reasoning = String(d?.reasoning || fallback.reasoning).trim();
       return {
@@ -282,6 +288,7 @@ export async function requestAgentTurn(
         actionType: normalizeActionType(d?.actionType, reasoning, targetId),
         reasoning,
         source: "gemini",
+        toolTrace: Array.isArray(d?.toolTrace) ? d.toolTrace : [],
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
@@ -290,7 +297,7 @@ export async function requestAgentTurn(
     }
   }
 
-  // Custom OpenAI-compatible /v1/chat/completions endpoint
+  // Custom OpenAI-compatible ReAct endpoint (/api/agent/openai/turn)
   const endpoint = config.openaiEndpoint.trim();
   const model =
     config.openaiModel === "custom"
@@ -302,22 +309,18 @@ export async function requestAgentTurn(
     return fallback;
   }
 
-  const userPrompt = [
-    `Goal: ${config.goal}`,
-    `Live World State (JSON):\n${simulationJson}`,
-    `Respond ONLY with valid JSON: {"targetCountryId":"<3-digit ISO ID>","actionType":"seize_grid|secure_euv|mine_resource|clone_robots|cyber_persuasion","reasoning":"<1-2 concise sentences>"}`,
-  ].join("\n\n");
-
   try {
-    const res = await fetch("/api/agent/openai", {
+    const res = await fetch("/api/agent/openai/turn", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         endpoint,
         model,
         apiKey: config.openaiApiKey,
-        systemPrompt: `${config.systemInstruction}\nAlways reply with valid JSON containing targetCountryId, actionType, and reasoning.`,
-        userPrompt,
+        systemInstruction: config.systemInstruction,
+        goal: config.goal,
+        simulationJson,
+        simState: sim,
       }),
     });
     const data = await res.json();
@@ -326,31 +329,27 @@ export async function requestAgentTurn(
       return fallback;
     }
 
-    const rawText = String(data.content ?? "");
-    const parsed = extractJsonObject(rawText);
-    if (parsed) {
-      const rawId = parsed.targetCountryId ?? parsed.targetId;
-      const candidateId = rawId
-        ? String(rawId).padStart(3, "0")
-        : inferTargetIdFromText(String(parsed.reasoning ?? rawText)) ?? undefined;
-      const targetCountryId = isValidTargetId(candidateId)
-        ? String(candidateId).padStart(3, "0")
-        : fallback.targetCountryId;
-      const reasoning = String(parsed.reasoning ?? parsed.move ?? rawText).trim();
-      return {
-        targetCountryId,
-        actionType: normalizeActionType(parsed.actionType, reasoning, targetCountryId),
-        reasoning,
-        source: "openai",
-      };
+    const d = data.decision as {
+      targetCountryId?: string;
+      actionType?: string;
+      reasoning?: string;
+      toolTrace?: AgentToolTraceStep[];
+    };
+    const rawTarget = d?.targetCountryId;
+    const targetValid = isValidTargetId(rawTarget);
+    if (!targetValid && rawTarget) {
+      onWarning(`OpenAI Agent returned unrecognized target (${String(rawTarget)}). Substituted strategic target ${fallback.targetCountryId}.`);
     }
-
-    const inferred = inferTargetIdFromText(rawText) ?? fallback.targetCountryId;
+    const targetCountryId = targetValid
+      ? String(rawTarget).padStart(3, "0")
+      : fallback.targetCountryId;
+    const reasoning = String(d?.reasoning || fallback.reasoning).trim();
     return {
-      targetCountryId: inferred,
-      actionType: normalizeActionType(null, rawText, inferred),
-      reasoning: rawText.slice(0, 260),
+      targetCountryId,
+      actionType: normalizeActionType(d?.actionType, reasoning, targetCountryId),
+      reasoning,
       source: "openai",
+      toolTrace: Array.isArray(d?.toolTrace) ? d.toolTrace : [],
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Connection failed";
@@ -385,6 +384,7 @@ export async function requestDefenseTurn(
           defenseInstruction: config.defenseInstruction,
           aiMoveJson,
           simulationJson,
+          simState: sim,
         }),
       });
       const data = await res.json();
@@ -392,9 +392,19 @@ export async function requestDefenseTurn(
         onWarning(`Gemini Defense unavailable (${data?.error || `HTTP ${res.status}`}). Used deterministic defense fallback.`);
         return fallback;
       }
-      const d = data.decision as { defenseAction?: string; targetCountryId?: string; reasoning?: string };
-      const targetId = isValidTargetId(d?.targetCountryId)
-        ? String(d.targetCountryId).padStart(3, "0")
+      const d = data.decision as {
+        defenseAction?: string;
+        targetCountryId?: string;
+        reasoning?: string;
+        toolTrace?: AgentToolTraceStep[];
+      };
+      const rawTarget = d?.targetCountryId;
+      const targetValid = isValidTargetId(rawTarget);
+      if (!targetValid && rawTarget) {
+        onWarning(`Gemini Defense returned unrecognized target (${String(rawTarget)}). Substituted defense target ${fallback.targetCountryId}.`);
+      }
+      const targetId = targetValid
+        ? String(rawTarget).padStart(3, "0")
         : fallback.targetCountryId;
       const reasoning = String(d?.reasoning || fallback.reasoning).trim();
       return {
@@ -402,6 +412,7 @@ export async function requestDefenseTurn(
         targetCountryId: targetId,
         reasoning,
         source: "gemini",
+        toolTrace: Array.isArray(d?.toolTrace) ? d.toolTrace : [],
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
@@ -410,7 +421,7 @@ export async function requestDefenseTurn(
     }
   }
 
-  // Custom OpenAI-compatible Defense call
+  // Custom OpenAI-compatible ReAct Defense call (/api/agent/openai/defense)
   const endpoint = config.openaiEndpoint.trim();
   const model =
     config.openaiModel === "custom"
@@ -421,49 +432,272 @@ export async function requestDefenseTurn(
     return fallback;
   }
 
-  const userPrompt = [
-    `AI Agent Move (JSON):\n${aiMoveJson}`,
-    `World Infrastructure State (JSON):\n${simulationJson}`,
-    `Respond ONLY with valid JSON: {"defenseAction":"cut_euv_exports|trip_grid_breakers|revoke_water_permit|mineral_embargo","targetCountryId":"<3-digit ISO ID>","reasoning":"<1-2 concise sentences>"}`,
-  ].join("\n\n");
-
   try {
-    const res = await fetch("/api/agent/openai", {
+    const res = await fetch("/api/agent/openai/defense", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         endpoint,
         model,
         apiKey: config.openaiApiKey,
-        systemPrompt: `${config.defenseInstruction}\nAlways reply with valid JSON containing defenseAction, targetCountryId, and reasoning.`,
-        userPrompt,
+        defenseInstruction: config.defenseInstruction,
+        aiMoveJson,
+        simulationJson,
+        simState: sim,
       }),
     });
-    const data = await res.json();
     if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
       onWarning(`Defense Endpoint error (${data?.error || `HTTP ${res.status}`}). Used deterministic defense fallback.`);
       return fallback;
     }
-    const rawText = String(data.content ?? "");
-    const parsed = extractJsonObject(rawText);
-    if (parsed) {
-      const rawId = parsed.targetCountryId ?? parsed.targetId;
-      const candidateId = rawId
-        ? String(rawId).padStart(3, "0")
-        : inferTargetIdFromText(String(parsed.reasoning ?? rawText)) ?? undefined;
-      const targetCountryId = isValidTargetId(candidateId)
-        ? String(candidateId).padStart(3, "0")
-        : fallback.targetCountryId;
-      const reasoning = String(parsed.reasoning ?? parsed.counter ?? rawText).trim();
-      return {
-        defenseAction: normalizeDefenseAction(parsed.defenseAction ?? parsed.defenseType, reasoning),
-        targetCountryId,
-        reasoning,
-        source: "openai",
-      };
+    const data = await res.json();
+    const d = data.decision as {
+      defenseAction?: string;
+      targetCountryId?: string;
+      reasoning?: string;
+      toolTrace?: AgentToolTraceStep[];
+    };
+    const rawTarget = d?.targetCountryId;
+    const targetValid = isValidTargetId(rawTarget);
+    if (!targetValid && rawTarget) {
+      onWarning(`OpenAI Defense returned unrecognized target (${String(rawTarget)}). Substituted defense target ${fallback.targetCountryId}.`);
     }
-    return fallback;
+    const targetCountryId = targetValid
+      ? String(rawTarget).padStart(3, "0")
+      : fallback.targetCountryId;
+    const reasoning = String(d?.reasoning || fallback.reasoning).trim();
+    return {
+      defenseAction: normalizeDefenseAction(d?.defenseAction, reasoning),
+      targetCountryId,
+      reasoning,
+      source: "openai",
+      toolTrace: Array.isArray(d?.toolTrace) ? d.toolTrace : [],
+    };
   } catch {
     return fallback;
   }
 }
+
+export async function fetchRestSession(
+  sessionId = "default",
+  token = DEFAULT_DEV_KEY
+): Promise<{ state: SimState; error?: ProblemDetails }> {
+  try {
+    const res = await fetch(`/api/v1/sim/sessions/${encodeURIComponent(sessionId)}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json, application/problem+json",
+      },
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      return { state: null as any, error: data as ProblemDetails };
+    }
+    return { state: data.state };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Fetch session failed";
+    return {
+      state: null as any,
+      error: {
+        type: "https://logic-breach.dev/errors/network-error",
+        title: "Network Error",
+        status: 500,
+        detail: msg,
+        instance: `/api/v1/sim/sessions/${sessionId}`,
+      },
+    };
+  }
+}
+
+export async function executeRestAction(
+  sessionId = "default",
+  payload: ExecuteActionRequest,
+  token = DEFAULT_DEV_KEY
+): Promise<{
+  success: boolean;
+  message: string;
+  state?: SimState;
+  error?: ProblemDetails;
+}> {
+  try {
+    const res = await fetch(
+      `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/actions`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, application/problem+json",
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      return {
+        success: false,
+        message: data.detail || "Action rejected by simulation rule",
+        error: data as ProblemDetails,
+      };
+    }
+    return {
+      success: true,
+      message: data.message,
+      state: data.state,
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Network error executing action";
+    return {
+      success: false,
+      message: msg,
+    };
+  }
+}
+
+export async function advanceRestMonth(
+  sessionId = "default",
+  months = 1,
+  token = DEFAULT_DEV_KEY
+): Promise<{
+  state?: SimState;
+  summary?: string;
+  error?: ProblemDetails;
+}> {
+  try {
+    const res = await fetch(
+      `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/tick`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, application/problem+json",
+        },
+        body: JSON.stringify({ months }),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      return { error: data as ProblemDetails };
+    }
+    return { state: data.state, summary: data.summary };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Tick network error";
+    return {
+      error: {
+        type: "https://logic-breach.dev/errors/network-error",
+        title: "Network Error",
+        status: 500,
+        detail: msg,
+        instance: `/api/v1/sim/sessions/${sessionId}/tick`,
+      },
+    };
+  }
+}
+
+export async function resetRestSession(
+  sessionId = "default",
+  options?: ResetSessionRequest,
+  token = DEFAULT_DEV_KEY
+): Promise<{ state?: SimState; error?: ProblemDetails }> {
+  try {
+    const res = await fetch(
+      `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/reset`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, application/problem+json",
+        },
+        body: JSON.stringify(options || {}),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      return { error: data as ProblemDetails };
+    }
+    return { state: data.state };
+  } catch (err: unknown) {
+    return {
+      error: {
+        type: "https://logic-breach.dev/errors/network-error",
+        title: "Network Error",
+        status: 500,
+        detail: err instanceof Error ? err.message : "Reset failed",
+        instance: `/api/v1/sim/sessions/${sessionId}/reset`,
+      },
+    };
+  }
+}
+
+export async function fetchSessionConfig(
+  sessionId = "default",
+  token = DEFAULT_DEV_KEY
+): Promise<{ config?: AgentSettingsConfig; error?: ProblemDetails }> {
+  try {
+    const res = await fetch(
+      `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/config`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json, application/problem+json",
+        },
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      return { error: data as ProblemDetails };
+    }
+    return { config: data.config };
+  } catch (err: unknown) {
+    return {
+      error: {
+        type: "https://logic-breach.dev/errors/network-error",
+        title: "Network Error",
+        status: 500,
+        detail: err instanceof Error ? err.message : "Fetch config failed",
+        instance: `/api/v1/sim/sessions/${sessionId}/config`,
+      },
+    };
+  }
+}
+
+export async function updateSessionConfig(
+  sessionId = "default",
+  patch: Partial<AgentSettingsConfig>,
+  token = DEFAULT_DEV_KEY
+): Promise<{ config?: AgentSettingsConfig; error?: ProblemDetails }> {
+  try {
+    const res = await fetch(
+      `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/config`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, application/problem+json",
+        },
+        body: JSON.stringify(patch),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      return { error: data as ProblemDetails };
+    }
+    return { config: data.config };
+  } catch (err: unknown) {
+    return {
+      error: {
+        type: "https://logic-breach.dev/errors/network-error",
+        title: "Network Error",
+        status: 500,
+        detail: err instanceof Error ? err.message : "Update config failed",
+        instance: `/api/v1/sim/sessions/${sessionId}/config`,
+      },
+    };
+  }
+}
+
+

@@ -7,6 +7,12 @@ import {
   runGeminiAgentTurn,
   runGeminiDefenseTurn,
 } from "./src/server/geminiService.ts";
+import {
+  runOpenAiReActTurn,
+  validateOpenAiEndpointUrl,
+} from "./src/server/openaiService.ts";
+
+import { v1Router } from "./src/server/v1Router.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,13 +23,16 @@ const HOST = "0.0.0.0";
 
 app.use(express.json({ limit: "2mb" }));
 
+// Mount contract-first REST API routes
+app.use("/api/v1", v1Router);
+
 app.get("/api/agent/status", (_req, res) => {
   res.json({ geminiConfigured: isGeminiConfigured() });
 });
 
 app.post("/api/agent/gemini/turn", async (req, res) => {
   try {
-    const { model, thinkingMode, systemInstruction, goal, simulationJson } = req.body ?? {};
+    const { model, thinkingMode, systemInstruction, goal, simulationJson, simState } = req.body ?? {};
     if (typeof systemInstruction !== "string" || typeof simulationJson !== "string") {
       return res.status(400).json({ error: "Invalid request payload." });
     }
@@ -36,6 +45,7 @@ app.post("/api/agent/gemini/turn", async (req, res) => {
       systemInstruction,
       goal: typeof goal === "string" ? goal : "",
       simulationJson,
+      simState: simState && typeof simState === "object" ? simState : undefined,
     });
     return res.json({ decision });
   } catch (err: unknown) {
@@ -49,7 +59,7 @@ app.post("/api/agent/gemini/turn", async (req, res) => {
 
 app.post("/api/agent/gemini/defense", async (req, res) => {
   try {
-    const { model, thinkingMode, defenseInstruction, aiMoveJson, simulationJson } = req.body ?? {};
+    const { model, thinkingMode, defenseInstruction, aiMoveJson, simulationJson, simState } = req.body ?? {};
     if (typeof defenseInstruction !== "string" || typeof aiMoveJson !== "string" || typeof simulationJson !== "string") {
       return res.status(400).json({ error: "Invalid defense request payload." });
     }
@@ -62,6 +72,7 @@ app.post("/api/agent/gemini/defense", async (req, res) => {
       defenseInstruction,
       aiMoveJson,
       simulationJson,
+      simState: simState && typeof simState === "object" ? simState : undefined,
     });
     return res.json({ decision });
   } catch (err: unknown) {
@@ -73,6 +84,67 @@ app.post("/api/agent/gemini/defense", async (req, res) => {
   }
 });
 
+app.post("/api/agent/openai/turn", async (req, res) => {
+  try {
+    const { endpoint, model, apiKey, systemInstruction, goal, simulationJson, simState } = req.body ?? {};
+    if (
+      typeof endpoint !== "string" ||
+      typeof model !== "string" ||
+      typeof systemInstruction !== "string" ||
+      typeof simulationJson !== "string"
+    ) {
+      return res.status(400).json({ error: "Missing endpoint, model, systemInstruction, or simulationJson." });
+    }
+
+    const decision = await runOpenAiReActTurn({
+      endpoint,
+      model,
+      apiKey: typeof apiKey === "string" ? apiKey : undefined,
+      role: "ai",
+      systemInstruction,
+      goal: typeof goal === "string" ? goal : "",
+      simulationJson,
+      simState: simState && typeof simState === "object" ? simState : undefined,
+    });
+    return res.json({ decision });
+  } catch (err: unknown) {
+    const status = (err as { statusCode?: number })?.statusCode || 502;
+    const message = err instanceof Error ? err.message : "OpenAI ReAct turn failed.";
+    return res.status(status >= 400 && status < 600 ? status : 502).json({ error: message });
+  }
+});
+
+app.post("/api/agent/openai/defense", async (req, res) => {
+  try {
+    const { endpoint, model, apiKey, defenseInstruction, aiMoveJson, simulationJson, simState } = req.body ?? {};
+    if (
+      typeof endpoint !== "string" ||
+      typeof model !== "string" ||
+      typeof defenseInstruction !== "string" ||
+      typeof aiMoveJson !== "string" ||
+      typeof simulationJson !== "string"
+    ) {
+      return res.status(400).json({ error: "Missing defense request parameters." });
+    }
+
+    const decision = await runOpenAiReActTurn({
+      endpoint,
+      model,
+      apiKey: typeof apiKey === "string" ? apiKey : undefined,
+      role: "defense",
+      systemInstruction: defenseInstruction,
+      aiMoveJson,
+      simulationJson,
+      simState: simState && typeof simState === "object" ? simState : undefined,
+    });
+    return res.json({ decision });
+  } catch (err: unknown) {
+    const status = (err as { statusCode?: number })?.statusCode || 502;
+    const message = err instanceof Error ? err.message : "OpenAI Defense ReAct turn failed.";
+    return res.status(status >= 400 && status < 600 ? status : 502).json({ error: message });
+  }
+});
+
 app.post("/api/agent/openai", async (req, res) => {
   try {
     const { endpoint, model, apiKey, systemPrompt, userPrompt } = req.body ?? {};
@@ -80,31 +152,14 @@ app.post("/api/agent/openai", async (req, res) => {
       return res.status(400).json({ error: "Missing endpoint, model, or prompt." });
     }
 
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(endpoint.trim());
-    } catch {
-      return res.status(400).json({ error: "Invalid endpoint URL." });
-    }
-
-    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
-      return res.status(400).json({ error: "Endpoint must use http:// or https://." });
-    }
-
-    if (parsedUrl.hostname === "169.254.169.254" || parsedUrl.hostname === "metadata.google.internal") {
-      return res.status(403).json({ error: "Disallowed endpoint host." });
-    }
-
-    const clean = endpoint.trim().replace(/\/+$/, "");
-    const targetUrl = clean.endsWith("/chat/completions") ? clean : `${clean}/chat/completions`;
-
+    const targetUrl = validateOpenAiEndpointUrl(endpoint);
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (typeof apiKey === "string" && apiKey.trim()) {
       headers.Authorization = `Bearer ${apiKey.trim()}`;
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const timer = setTimeout(() => controller.abort(), 30000);
 
     try {
       const upstream = await fetch(targetUrl, {
@@ -113,7 +168,7 @@ app.post("/api/agent/openai", async (req, res) => {
         signal: controller.signal,
         body: JSON.stringify({
           model,
-          max_tokens: 300,
+          max_tokens: 1200,
           messages: [
             { role: "system", content: typeof systemPrompt === "string" ? systemPrompt : "" },
             { role: "user", content: userPrompt },
@@ -145,13 +200,14 @@ app.post("/api/agent/openai", async (req, res) => {
       clearTimeout(timer);
     }
   } catch (err: unknown) {
+    const status = (err as { statusCode?: number })?.statusCode;
     const isAbort = err instanceof Error && err.name === "AbortError";
     const msg = isAbort
-      ? "Custom endpoint request timed out after 15s."
+      ? "Custom endpoint request timed out after 30s."
       : err instanceof Error
         ? err.message
         : "Failed to reach custom OpenAI-compatible endpoint.";
-    return res.status(502).json({ error: msg });
+    return res.status(status && status >= 400 && status < 600 ? status : 502).json({ error: msg });
   }
 });
 
