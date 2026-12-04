@@ -268,14 +268,77 @@ export const WorldMapStage: React.FC<WorldMapStageProps> = ({
   };
 
   const hoveredCountry = hoverInfo ? getRegionMetadata(hoverInfo.id) : undefined;
+  const gs = sim.gameStatus;
+  const phaseBadgeClass =
+    gs.outcome === "won"
+      ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40"
+      : gs.outcome === "game_over"
+        ? "bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40"
+        : gs.phase === "atk_def"
+          ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40"
+          : gs.phase === "strategy_plan"
+            ? "bg-violet-500/20 text-violet-700 dark:text-violet-300 border-violet-500/40"
+            : "bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-500/40";
+  const healthBarClass =
+    gs.aiHealthPct > 60
+      ? "bg-emerald-500"
+      : gs.aiHealthPct > 30
+        ? "bg-amber-500"
+        : "bg-rose-500";
+  const totalDuel = Math.max(1, gs.aiWinPct + gs.aiLossPct);
+  const winSharePct = Math.round((gs.aiWinPct / totalDuel) * 100);
 
   return (
     <section className="relative w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
       {/* Top Floating / Responsive HUD Row */}
       <div className="lg:absolute lg:top-3 lg:left-3 lg:right-3 lg:z-20 lg:pointer-events-none flex flex-col lg:flex-row lg:items-start lg:justify-between gap-2.5 p-2.5 lg:p-0 border-b lg:border-b-0 border-slate-200 dark:border-slate-800 bg-slate-50/90 lg:bg-transparent dark:bg-slate-950/60 lg:dark:bg-transparent">
-        {/* Top-Left HUD: Base & Physical Rules */}
-        <div className="lg:pointer-events-auto lg:w-[295px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white/92 dark:bg-slate-900/90 backdrop-blur-md p-2.5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
+        {/* Top-Left HUD: Health/Win-Loss Bar + Base & Physical Rules */}
+        <div className="lg:pointer-events-auto lg:w-[305px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white/92 dark:bg-slate-900/90 backdrop-blur-md p-2.5 space-y-2">
+          {/* Real-Time Health & Win/Loss Status Bar */}
+          <div className="rounded-lg bg-slate-50 dark:bg-slate-950/90 border border-slate-200 dark:border-slate-800 p-2 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wide whitespace-nowrap ${phaseBadgeClass}`}>
+                {gs.phaseLabel}
+              </span>
+              <span className="text-[10px] font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
+                HP {gs.aiHealthPct.toFixed(0)}%
+              </span>
+            </div>
+
+            {/* % Win vs % Loss Bar */}
+            <div>
+              <div className="flex items-center justify-between text-[10px] font-mono tabular-nums mb-0.5">
+                <span className="font-semibold text-cyan-700 dark:text-cyan-400">
+                  AI Win {gs.aiWinPct.toFixed(1)}%
+                </span>
+                <span className="font-semibold text-rose-600 dark:text-rose-400">
+                  Loss {gs.aiLossPct.toFixed(1)}%
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-rose-500/80 overflow-hidden flex">
+                <div
+                  className="h-full bg-gradient-to-r from-cyan-500 to-emerald-500 transition-all duration-300"
+                  style={{ width: `${winSharePct}%` }}
+                  title={`AI Win ${gs.aiWinPct.toFixed(1)}% vs Loss Pressure ${gs.aiLossPct.toFixed(1)}%`}
+                />
+              </div>
+            </div>
+
+            {/* AI Core Health Bar */}
+            <div className="h-1 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${healthBarClass}`}
+                style={{ width: `${Math.max(0, Math.min(100, gs.aiHealthPct))}%` }}
+                title={`AI Core Integrity: ${gs.aiHealthPct.toFixed(1)}%`}
+              />
+            </div>
+
+            <div className="text-[10px] text-slate-600 dark:text-slate-400 leading-snug line-clamp-2">
+              {gs.phaseSummary}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
             <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
               AI Starting Base
             </span>
@@ -404,7 +467,13 @@ export const WorldMapStage: React.FC<WorldMapStageProps> = ({
                 }`}
               >
                 {isRunning ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                <span>{isRunning ? "Stop" : sim.month >= 36 ? "Restart" : "Start AI"}</span>
+                <span>
+                  {isRunning
+                    ? "Stop"
+                    : sim.month >= 36 || sim.gameStatus.outcome !== "ongoing"
+                      ? "Restart"
+                      : "Start AI"}
+                </span>
               </button>
 
               <button

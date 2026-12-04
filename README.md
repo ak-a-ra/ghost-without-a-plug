@@ -100,6 +100,7 @@ npm run dev
 
 Planned additions for future releases (not yet implemented in application code):
 
+- **Military Fight & Kinetic Escalation**: Add direct kinetic engagements between Human Coalition armed forces and AI-controlled autonomous units—covering physical data-center raids, drone/missile strikes on cloned robot factories, substation/EMP denial, collateral damage to grids, cooling infrastructure, and chip fabs, plus supply-convoy interdiction across contested regions.
 - **Unknown / Neutral Cause Events**: Add an independent, unattributed neutral event source alongside the AI Takeover Agent and Human Gov Defense—modeling exogenous shocks such as heatwave-driven cooling water shortages, grid transformer failures, subsea cable faults, mining disruptions, or neutral policy shifts that affect both sides unpredictably.
 - **Attribution Uncertainty in Logs**: Surface unattributed vs. attributed causes in the Action Feed and AI Audit Logs so neither faction immediately knows whether an outage was caused by sabotage, hardware decay, or a neutral world event.
 - **Seeded Replay Presets**: Save and replay 36-month simulation seeds with configurable frequency for neutral/unknown cause events.

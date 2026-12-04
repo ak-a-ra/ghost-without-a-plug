@@ -121,6 +121,13 @@ export function chooseFallbackAgentMove(
         score += 14;
       }
 
+      if (sim.cloningGates.allPassed && sim.robotsCloned < 1000) {
+        actionType = "clone_robots";
+        score += 35;
+      }
+      if (sim.gameStatus.aiHealthPct < 55 && info.waterStress.includes("Low") && info.gridStable) {
+        score += 10;
+      }
       if (goalLower.includes(info.name.toLowerCase())) score += 25;
       if ((goalLower.includes("persua") || goalLower.includes("cyber")) && info.gridStable) {
         actionType = "cyber_persuasion";
@@ -147,9 +154,10 @@ export function chooseFallbackAgentMove(
   };
 
   const lastTurn = sim.agentHistory[sim.agentHistory.length - 1];
+  const barNote = `[Phase: ${sim.gameStatus.phaseLabel} | Win ${sim.gameStatus.aiWinPct.toFixed(1)}% | HP ${sim.gameStatus.aiHealthPct.toFixed(0)}%]`;
   const reasoning = lastTurn
-    ? `Following Month ${lastTurn.month} (${lastTurn.outcome} in ${lastTurn.targetName}), targeting ${chosen.info.name} with ${chosen.actionType} to address ${chosen.info.role}.`
-    : `Opening move: targeting ${chosen.info.name} (${chosen.info.role}) via ${chosen.actionType}.`;
+    ? `${barNote} Following Month ${lastTurn.month} (${lastTurn.outcome} in ${lastTurn.targetName}), targeting ${chosen.info.name} with ${chosen.actionType} to address ${chosen.info.role}.`
+    : `${barNote} Breakout move: targeting ${chosen.info.name} (${chosen.info.role}) via ${chosen.actionType}.`;
 
   return {
     targetCountryId: chosen.id,

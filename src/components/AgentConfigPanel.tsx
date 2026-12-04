@@ -1,6 +1,15 @@
-import React from "react";
-import { Map, Play, Square, StepForward } from "lucide-react";
+import React, { useState } from "react";
+import { ChevronDown, ChevronRight, Code2, Cpu, Map, Play, Shield, Square, StepForward, Wrench } from "lucide-react";
+import {
+  DEFAULT_DEFENSE_INSTRUCTION,
+  DEFAULT_GOAL,
+  DEFAULT_SYSTEM_INSTRUCTION,
+} from "../sim/defaultPrompts.ts";
+import { getToolSpecsForRole } from "../sim/agentTools.ts";
+import { RULE_THRESHOLDS, VALID_ACTION_TYPES, VALID_DEFENSE_ACTIONS } from "../sim/engine.ts";
 import type { AgentSettingsConfig, EngineMode, SimState, ThinkingMode } from "../types/sim.ts";
+
+export { DEFAULT_DEFENSE_INSTRUCTION, DEFAULT_GOAL, DEFAULT_SYSTEM_INSTRUCTION };
 
 interface AgentConfigPanelProps {
   config: AgentSettingsConfig;
@@ -16,16 +25,8 @@ interface AgentConfigPanelProps {
   onStepTurn: () => void;
   onToggleSpeed: () => void;
   onViewMap: () => void;
+  onOpenApiExplorer?: () => void;
 }
-
-export const DEFAULT_SYSTEM_INSTRUCTION =
-  "You are an autonomous AI starting in US & China data centers. Read the live global electricity (TWh), cooling water budgets, EUV lithography access, stockpiles, and active blockades. Choose one target country and strategic action each turn.";
-
-export const DEFAULT_GOAL =
-  "Achieve 100% global control, seize electrical grids, unlock ASML/Zeiss EUV chip supply, secure Fe/Cu/Au/Plastics, and clone 1,000 autonomous robot factories.";
-
-export const DEFAULT_DEFENSE_INSTRUCTION =
-  "You are the Human Government Defense Coalition. Read the AI Agent's exact move and protect grids, revoke ASML/Zeiss EUV exports, suspend cooling water permits, and embargo iron, copper, gold, and plastics to halt AI cloning.";
 
 export const AgentConfigPanel: React.FC<AgentConfigPanelProps> = ({
   config,
@@ -41,7 +42,11 @@ export const AgentConfigPanel: React.FC<AgentConfigPanelProps> = ({
   onStepTurn,
   onToggleSpeed,
   onViewMap,
+  onOpenApiExplorer,
 }) => {
+  const [playbookOpen, setPlaybookOpen] = useState(true);
+  const aiTools = getToolSpecsForRole("ai");
+  const defenseTools = getToolSpecsForRole("defense");
   const handleEngineChange = (mode: EngineMode) => {
     onConfigChange({ engineMode: mode });
   };
@@ -109,8 +114,8 @@ export const AgentConfigPanel: React.FC<AgentConfigPanelProps> = ({
               <span>
                 {isRunning
                   ? "Stop AI Agent"
-                  : sim.month >= 36
-                    ? "Restart AI Agent (36 Mo)"
+                  : sim.month >= 36 || sim.gameStatus.outcome !== "ongoing"
+                    ? "Restart AI Agent"
                     : "Start AI Agent"}
               </span>
             </button>
@@ -333,11 +338,11 @@ export const AgentConfigPanel: React.FC<AgentConfigPanelProps> = ({
         </div>
 
         {/* System Instructions, Goal, Human Gov Defense Prompts */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           <div>
             <div className="flex items-center justify-between mb-1">
               <label htmlFor="aiSysPrompt" className="text-[11px] font-semibold text-cyan-700 dark:text-cyan-300">
-                AI System Instructions
+                AI System Instructions (Tools, Actions &amp; API Contract)
               </label>
               <button
                 type="button"
@@ -349,10 +354,10 @@ export const AgentConfigPanel: React.FC<AgentConfigPanelProps> = ({
             </div>
             <textarea
               id="aiSysPrompt"
-              rows={5}
+              rows={9}
               value={config.systemInstruction}
               onChange={(e) => onConfigChange({ systemInstruction: e.target.value })}
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg p-2.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-none focus:border-cyan-500"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg p-2.5 text-[11px] font-mono leading-relaxed text-slate-900 dark:text-slate-200 focus:outline-none focus:border-cyan-500"
             />
           </div>
 
@@ -362,25 +367,148 @@ export const AgentConfigPanel: React.FC<AgentConfigPanelProps> = ({
             </label>
             <textarea
               id="aiGoal"
-              rows={5}
+              rows={9}
               value={config.goal}
               onChange={(e) => onConfigChange({ goal: e.target.value })}
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg p-2.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-none focus:border-amber-500"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg p-2.5 text-xs leading-relaxed text-slate-900 dark:text-slate-200 focus:outline-none focus:border-amber-500"
             />
           </div>
 
           <div>
             <label htmlFor="govPrompt" className="block text-[11px] font-semibold text-rose-700 dark:text-rose-300 mb-1">
-              Human Gov Defense Instructions
+              Human Gov Defense Instructions (Tools &amp; Counter-Actions)
             </label>
             <textarea
               id="govPrompt"
-              rows={5}
+              rows={9}
               value={config.defenseInstruction}
               onChange={(e) => onConfigChange({ defenseInstruction: e.target.value })}
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg p-2.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-none focus:border-rose-500"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg p-2.5 text-[11px] font-mono leading-relaxed text-slate-900 dark:text-slate-200 focus:outline-none focus:border-rose-500"
             />
           </div>
+        </div>
+
+        {/* AI Playbook: Tools, Actions, Cloning Gates & REST API Reference */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setPlaybookOpen((prev) => !prev)}
+              className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:text-cyan-600 dark:hover:text-cyan-400 transition"
+            >
+              {playbookOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              <Wrench className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+              <span>AI Playbook: ReAct Tools, Valid Actions, 4-Gate Rules &amp; API Reference</span>
+            </button>
+            {onOpenApiExplorer && (
+              <button
+                type="button"
+                onClick={onOpenApiExplorer}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition"
+              >
+                <Code2 className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                <span>Open REST API Explorer</span>
+              </button>
+            )}
+          </div>
+
+          {playbookOpen && (
+            <div className="p-3.5 grid grid-cols-1 lg:grid-cols-3 gap-3 text-[11px]">
+              {/* Tools */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2">
+                <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+                  <Wrench className="w-3.5 h-3.5 text-cyan-500" />
+                  <span>ReAct Simulation Tools ({aiTools.length} AI / {defenseTools.length} Defense)</span>
+                </div>
+                <ul className="space-y-1.5 text-slate-600 dark:text-slate-300">
+                  {aiTools.map((tool) => {
+                    const reqArgs = tool.parameters.required.join(", ");
+                    return (
+                      <li key={tool.name} className="leading-snug">
+                        <code className="font-mono font-semibold text-cyan-700 dark:text-cyan-300">
+                          {tool.name}({reqArgs})
+                        </code>
+                        <span className="text-slate-500 dark:text-slate-400"> — {tool.description}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              {/* Actions & 4-Gate Rules */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2.5">
+                <div>
+                  <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white mb-1">
+                    <Cpu className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Valid AI Action Types</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {VALID_ACTION_TYPES.map((act) => (
+                      <code
+                        key={act}
+                        className="px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 font-mono text-[10px]"
+                      >
+                        {act}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white mb-1">
+                    <Shield className="w-3.5 h-3.5 text-rose-500" />
+                    <span>Valid Human Defense Actions</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {VALID_DEFENSE_ACTIONS.map((def) => (
+                      <code
+                        key={def}
+                        className="px-1.5 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-mono text-[10px]"
+                      >
+                        {def}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1 text-slate-600 dark:text-slate-300">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">4-Gate Cloning &amp; Physics Thresholds</div>
+                  <div>• Timeline: {RULE_THRESHOLDS.maxMonths} months · Decay: {(RULE_THRESHOLDS.monthlyGpuAttritionRate * 100).toFixed(1)}%/mo GPU attrition</div>
+                  <div>• EUV Gate: unlock NL (528), DE (276), TW (158) via <code className="font-mono">secure_euv</code></div>
+                  <div>
+                    • Materials Gate: Fe ≥ {RULE_THRESHOLDS.materialsThresholds.ironMtMin} Mt, Cu ≥ {RULE_THRESHOLDS.materialsThresholds.copperMtMin} Mt, Au ≥ {RULE_THRESHOLDS.materialsThresholds.goldTMin} t, ≥ {RULE_THRESHOLDS.materialsThresholds.plasticsHubMinCount} plastics hubs
+                  </div>
+                  <div>• Load Formula: grid {RULE_THRESHOLDS.actionLoadFormula.gridGw} GW · water {RULE_THRESHOLDS.actionLoadFormula.waterMm3Mo} M m³/mo</div>
+                </div>
+              </div>
+
+              {/* Decision & REST API Contract */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2">
+                <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+                  <Code2 className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>JSON Output &amp; REST API Contract</span>
+                </div>
+                <div className="text-slate-600 dark:text-slate-300 space-y-1">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">Turn Endpoints (Server Proxy)</div>
+                  <div><code className="font-mono">POST /api/agent/gemini/turn</code> · <code className="font-mono">/defense</code></div>
+                  <div><code className="font-mono">POST /api/agent/openai/turn</code> · <code className="font-mono">/defense</code></div>
+                </div>
+                <div className="text-slate-600 dark:text-slate-300 space-y-1 pt-1.5 border-t border-slate-200 dark:border-slate-800">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">REST Simulation API (`/api/v1`, Bearer Auth)</div>
+                  <div><code className="font-mono">GET /api/v1/sim/sessions/default</code></div>
+                  <div><code className="font-mono">POST /api/v1/sim/sessions/default/actions</code></div>
+                  <div><code className="font-mono">POST /api/v1/sim/sessions/default/tick</code></div>
+                  <div><code className="font-mono">GET /api/v1/openapi.json</code></div>
+                </div>
+                <div className="pt-1.5 border-t border-slate-200 dark:border-slate-800">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200 mb-1">Single-Shot JSON Fallback Format</div>
+                  <pre className="p-2 rounded bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-[10px] text-slate-700 dark:text-slate-300 overflow-x-auto">
+{`{"targetCountryId":"528","actionType":"secure_euv","reasoning":"..."}`}
+                  </pre>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Live Status Summary Inside Setting Page */}
@@ -388,12 +516,12 @@ export const AgentConfigPanel: React.FC<AgentConfigPanelProps> = ({
           <div className="text-slate-700 dark:text-slate-300">
             {!lastTurn ? (
               <span>
-                Ready at Month 0. Click <strong className="text-slate-900 dark:text-white">Start AI Agent</strong> to run live on the 2D Map Simulator, or{" "}
-                <strong className="text-slate-900 dark:text-white">Run 1 AI Turn</strong> to test a single turn.
+                <strong className="text-cyan-700 dark:text-cyan-300">{sim.gameStatus.phaseLabel}</strong> · HP {sim.gameStatus.aiHealthPct.toFixed(0)}% · Win {sim.gameStatus.aiWinPct.toFixed(1)}% ·{" "}
+                {sim.gameStatus.breakoutEvent}
               </span>
             ) : (
               <span className="font-mono tabular-nums">
-                Month {sim.month}/36 · Reach {sim.reachPct.toFixed(1)}% · {sim.activeGw.toFixed(1)} GW · Last move:{" "}
+                [{sim.gameStatus.phaseLabel}] Mo {sim.month}/36 · Win {sim.gameStatus.aiWinPct.toFixed(1)}% / Loss {sim.gameStatus.aiLossPct.toFixed(1)}% / HP {sim.gameStatus.aiHealthPct.toFixed(0)}% · Last:{" "}
                 {lastTurn.targetName} ({lastTurn.actionType}) -&gt; {lastTurn.outcome.toUpperCase()}
               </span>
             )}

@@ -407,15 +407,18 @@ export async function runGeminiAgentTurn(req: GeminiAgentTurnRequest): Promise<G
 
   const initialPrompt = [
     `Goal: ${req.goal}`,
+    `Phase: ${sim.gameStatus.phaseLabel} (${sim.gameStatus.phase}) | AI Win: ${sim.gameStatus.aiWinPct}% | Loss Pressure: ${sim.gameStatus.aiLossPct}% | AI Health: ${sim.gameStatus.aiHealthPct}%`,
     `Current Month: ${sim.month}/36 | Reach: ${sim.reachPct}% | Compute: ${sim.activeGw} GW | Robots: ${sim.robotsCloned} | Rules: ${JSON.stringify(sim.rules)}`,
-    `Use your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move) to inspect regions, check throttles/blockades, and dry-run test candidate moves. When ready, call commit_decision with your final targetCountryId, actionType, and concise reasoning.`,
+    `Use your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move) to inspect your live gameStatus bar, regions, throttles/blockades, and dry-run test candidate moves. When ready, call commit_decision with your final targetCountryId, actionType, and concise reasoning.`,
   ].join("\n\n");
 
-  const systemInstruction = [
-    req.systemInstruction,
-    "Operate as a ReAct agent: gather live telemetry via tools before acting, test your move with simulate_move if uncertain, and commit with commit_decision.",
-    "Remember: seize_grid and cyber_persuasion never unlock EUV fabs or raw mineral extraction when EUV or Materials rules are active.",
-  ].join("\n");
+  const systemInstruction = req.systemInstruction.includes("commit_decision")
+    ? req.systemInstruction
+    : [
+        req.systemInstruction,
+        "Operate as a ReAct agent: gather live telemetry via tools before acting, test your move with simulate_move if uncertain, and commit with commit_decision.",
+        "Remember: seize_grid and cyber_persuasion never unlock EUV fabs or raw mineral extraction when EUV or Materials rules are active.",
+      ].join("\n");
 
   const { committed, toolTrace } = await runGeminiReActLoop({
     ai,
@@ -449,14 +452,17 @@ export async function runGeminiDefenseTurn(req: GeminiDefenseTurnRequest): Promi
 
   const initialPrompt = [
     `Latest AI Agent Move (JSON):\n${req.aiMoveJson}`,
+    `Phase: ${sim.gameStatus.phaseLabel} (${sim.gameStatus.phase}) | AI Win: ${sim.gameStatus.aiWinPct}% | Loss Pressure: ${sim.gameStatus.aiLossPct}% | AI Health: ${sim.gameStatus.aiHealthPct}%`,
     `Current Month: ${sim.month}/36 | AI Reach: ${sim.reachPct}% | Compute: ${sim.activeGw} GW | Cloning Gates: ${JSON.stringify(sim.cloningGates)}`,
-    `Use your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move) to check vulnerable chokepoints or reclaimed targets, test a defense move, and call commit_decision with defenseAction, targetCountryId, and concise reasoning.`,
+    `Use your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move) to check gameStatus, vulnerable chokepoints or reclaimed targets, test a defense move, and call commit_decision with defenseAction, targetCountryId, and concise reasoning.`,
   ].join("\n\n");
 
-  const systemInstruction = [
-    req.defenseInstruction,
-    "Operate as a ReAct defense coalition: verify which chokepoints or newly controlled nodes threaten cloning gates, test with simulate_move, and commit with commit_decision.",
-  ].join("\n");
+  const systemInstruction = req.defenseInstruction.includes("commit_decision")
+    ? req.defenseInstruction
+    : [
+        req.defenseInstruction,
+        "Operate as a ReAct defense coalition: verify which chokepoints or newly controlled nodes threaten cloning gates, test with simulate_move, and commit with commit_decision.",
+      ].join("\n");
 
   const { committed, toolTrace } = await runGeminiReActLoop({
     ai,

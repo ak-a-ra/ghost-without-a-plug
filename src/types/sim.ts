@@ -135,6 +135,28 @@ export interface AuditLogEntry {
   toolTrace?: AgentToolTraceStep[];
 }
 
+export type CampaignPhase =
+  | "breakout"
+  | "takeover_goal"
+  | "strategy_plan"
+  | "atk_def"
+  | "won"
+  | "game_over";
+
+export type GameOutcome = "ongoing" | "won" | "game_over";
+
+export interface GameStatus {
+  phase: CampaignPhase;
+  phaseLabel: string;
+  outcome: GameOutcome;
+  aiWinPct: number;
+  aiLossPct: number;
+  aiHealthPct: number;
+  breakoutEvent: string;
+  phaseSummary: string;
+  endReason: string | null;
+}
+
 export interface LastAgentMove {
   fromId: string;
   toId: string;
@@ -163,6 +185,7 @@ export interface SimState {
   stockpiles: Stockpiles;
   agentHistory: AgentHistoryEntry[];
   lastAgentMove: LastAgentMove | null;
+  gameStatus: GameStatus;
 }
 
 export interface AgentTurnDecision {

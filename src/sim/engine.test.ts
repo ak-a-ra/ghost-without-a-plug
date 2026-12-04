@@ -2,12 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ALL_REGIONS, COUNTRY_DATA, OFFGRID_AFRICA_IDS } from "../data/countries.ts";
 import {
+  RULE_THRESHOLDS,
+  VALID_ACTION_TYPES,
+  VALID_DEFENSE_ACTIONS,
+  advanceMonthAndApplyPhysics,
   createInitialSimState,
   evaluateAgentAction,
   evaluateDefenseAction,
   serializeSimContextForAgent,
 } from "./engine.ts";
-import { executeSimToolCall, isValidSimRegionId } from "./agentTools.ts";
+import {
+  executeSimToolCall,
+  getToolSpecsForRole,
+  isValidSimRegionId,
+} from "./agentTools.ts";
+import {
+  DEFAULT_DEFENSE_INSTRUCTION,
+  DEFAULT_GOAL,
+  DEFAULT_SYSTEM_INSTRUCTION,
+} from "./defaultPrompts.ts";
+import { DEFAULT_SESSION_AGENT_CONFIG } from "../server/sessionStore.ts";
 
 test("region catalog exposes all 22 hubs plus all 41 off-grid African countries (59 unique regions)", () => {
   assert.equal(Object.keys(COUNTRY_DATA).length, 22);
@@ -187,4 +201,133 @@ test("ReAct simulation tools inspect all 59 regions, dry-run without mutation, a
   });
   assert.equal(commitDef.committed?.targetCountryId, "528");
   assert.equal(commitDef.committed?.defenseAction, "cut_euv_exports");
+});
+
+test("default system and defense instructions document all ReAct tools, actions, thresholds, and REST API", () => {
+  for (const tool of getToolSpecsForRole("ai")) {
+    assert.ok(
+      DEFAULT_SYSTEM_INSTRUCTION.includes(tool.name),
+      `DEFAULT_SYSTEM_INSTRUCTION missing tool ${tool.name}`
+    );
+  }
+  for (const act of VALID_ACTION_TYPES) {
+    assert.ok(
+      DEFAULT_SYSTEM_INSTRUCTION.includes(act),
+      `DEFAULT_SYSTEM_INSTRUCTION missing actionType ${act}`
+    );
+  }
+  assert.ok(DEFAULT_SYSTEM_INSTRUCTION.includes("/api/v1/sim/sessions"));
+  assert.ok(
+    DEFAULT_SYSTEM_INSTRUCTION.includes(String(RULE_THRESHOLDS.materialsThresholds.ironMtMin))
+  );
+
+  for (const tool of getToolSpecsForRole("defense")) {
+    assert.ok(
+      DEFAULT_DEFENSE_INSTRUCTION.includes(tool.name),
+      `DEFAULT_DEFENSE_INSTRUCTION missing tool ${tool.name}`
+    );
+  }
+  for (const defAct of VALID_DEFENSE_ACTIONS) {
+    assert.ok(
+      DEFAULT_DEFENSE_INSTRUCTION.includes(defAct),
+      `DEFAULT_DEFENSE_INSTRUCTION missing defenseAction ${defAct}`
+    );
+  }
+
+  assert.equal(DEFAULT_SESSION_AGENT_CONFIG.systemInstruction, DEFAULT_SYSTEM_INSTRUCTION);
+  assert.equal(DEFAULT_SESSION_AGENT_CONFIG.goal, DEFAULT_GOAL);
+  assert.equal(DEFAULT_SESSION_AGENT_CONFIG.defenseInstruction, DEFAULT_DEFENSE_INSTRUCTION);
+});
+
+test("campaign progresses breakout -> takeover_goal -> strategy_plan -> atk_def -> game_over and exposes live gameStatus to AI", () => {
+  let sim = createInitialSimState("both", {
+    grid: true,
+    water: true,
+    euv: true,
+    materials: true,
+  });
+
+  assert.equal(sim.gameStatus.phase, "breakout");
+  assert.equal(sim.gameStatus.outcome, "ongoing");
+  assert.equal(sim.gameStatus.aiHealthPct, 100);
+  assert.equal(sim.gameStatus.aiLossPct, 0);
+  assert.ok(sim.logs[0].msg.includes("BREAKOUT EVENT:"));
+
+  // Month 1: takeover_goal
+  sim = advanceMonthAndApplyPhysics(sim);
+  const res1 = evaluateAgentAction(sim, {
+    targetCountryId: "392",
+    actionType: "seize_grid",
+    reasoning: "Expand into Japan grid.",
+  });
+  sim = res1.nextState;
+  assert.equal(sim.gameStatus.phase, "takeover_goal");
+  assert.ok(sim.gameStatus.aiWinPct > 15);
+
+  // Blocked EUV move -> strategy_plan
+  sim = advanceMonthAndApplyPhysics(sim);
+  const res2 = evaluateAgentAction(sim, {
+    targetCountryId: "528",
+    actionType: "secure_euv",
+    reasoning: "Try ASML EUV cleanroom.",
+  });
+  sim = res2.nextState;
+  assert.equal(sim.gameStatus.phase, "strategy_plan");
+  assert.ok(sim.gameStatus.aiLossPct > 0);
+  assert.ok(sim.gameStatus.aiHealthPct < 100);
+
+  // Defense response -> atk_def
+  const defRes = evaluateDefenseAction(sim, {
+    defenseAction: "cut_euv_exports",
+    targetCountryId: "528",
+    reasoning: "Lock ASML exports.",
+  });
+  sim = defRes.nextState;
+  assert.equal(sim.gameStatus.phase, "atk_def");
+
+  // Agent can read its own live gameStatus bar via get_world_overview & serialized JSON
+  const overview = executeSimToolCall(sim, "ai", "get_world_overview", {});
+  const toolGameStatus = overview.output.gameStatus as typeof sim.gameStatus;
+  assert.equal(toolGameStatus.phase, "atk_def");
+  assert.equal(toolGameStatus.aiWinPct, sim.gameStatus.aiWinPct);
+  assert.equal(toolGameStatus.aiLossPct, sim.gameStatus.aiLossPct);
+  assert.equal(toolGameStatus.aiHealthPct, sim.gameStatus.aiHealthPct);
+
+  const ctx = JSON.parse(serializeSimContextForAgent(sim)) as { gameStatus: typeof sim.gameStatus };
+  assert.equal(ctx.gameStatus.phase, "atk_def");
+
+  // Advance to Month 36 under physics -> game_over
+  while (sim.month < 36 && sim.gameStatus.outcome === "ongoing") {
+    sim = advanceMonthAndApplyPhysics(sim);
+  }
+  assert.equal(sim.gameStatus.outcome, "game_over");
+  assert.equal(sim.gameStatus.phase, "game_over");
+  assert.ok(sim.gameStatus.endReason);
+});
+
+test("Sci-Fi Fantasy Mode drives AI Win % to 100 and triggers won outcome", () => {
+  let sim = createInitialSimState("both", {
+    grid: false,
+    water: false,
+    euv: false,
+    materials: false,
+  });
+
+  const targets = ["528", "276", "158", "036", "076", "152", "392", "250", "124", "360", "484", "356"];
+  let idx = 0;
+  while (sim.gameStatus.outcome === "ongoing" && sim.month < 36) {
+    sim = advanceMonthAndApplyPhysics(sim);
+    const tId = targets[idx % targets.length];
+    idx += 1;
+    sim = evaluateAgentAction(sim, {
+      targetCountryId: tId,
+      actionType: "clone_robots",
+      reasoning: "Fantasy expansion and robot cloning.",
+    }).nextState;
+  }
+
+  assert.equal(sim.gameStatus.outcome, "won");
+  assert.equal(sim.gameStatus.phase, "won");
+  assert.ok(sim.gameStatus.aiWinPct >= 99.5);
+  assert.equal(sim.gameStatus.aiHealthPct, 100);
 });

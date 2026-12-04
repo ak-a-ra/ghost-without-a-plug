@@ -195,21 +195,25 @@ export async function runOpenAiReActTurn(req: OpenAiReActRequest): Promise<{
   let stepCount = 0;
 
   const sysMsg =
-    req.role === "ai"
-      ? `${req.systemInstruction}\nOperate as a ReAct agent using your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move, commit_decision). Remember: seize_grid and cyber_persuasion never unlock EUV fabs or raw mineral extraction when EUV or Materials rules are active.`
-      : `${req.systemInstruction}\nOperate as a ReAct defense coalition using your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move, commit_decision) to identify chokepoints and commit a counter-move.`;
+    req.systemInstruction.includes("commit_decision")
+      ? req.systemInstruction
+      : req.role === "ai"
+        ? `${req.systemInstruction}\nOperate as a ReAct agent using your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move, commit_decision). Remember: seize_grid and cyber_persuasion never unlock EUV fabs or raw mineral extraction when EUV or Materials rules are active.`
+        : `${req.systemInstruction}\nOperate as a ReAct defense coalition using your simulation tools (get_world_overview, list_regions, inspect_country, get_event_logs, simulate_move, commit_decision) to identify chokepoints and commit a counter-move.`;
 
   const userInitial =
     req.role === "ai"
       ? [
           `Goal: ${req.goal ?? ""}`,
+          `Phase: ${sim.gameStatus.phaseLabel} (${sim.gameStatus.phase}) | AI Win: ${sim.gameStatus.aiWinPct}% | Loss Pressure: ${sim.gameStatus.aiLossPct}% | AI Health: ${sim.gameStatus.aiHealthPct}%`,
           `Current Month: ${sim.month}/36 | Reach: ${sim.reachPct}% | Compute: ${sim.activeGw} GW | Robots: ${sim.robotsCloned} | Rules: ${JSON.stringify(sim.rules)}`,
-          `Inspect the simulation via your tools, test candidate moves with simulate_move if needed, and call commit_decision (or reply with valid JSON) with targetCountryId, actionType, and reasoning.`,
+          `Inspect your live gameStatus bar and simulation regions via your tools, test candidate moves with simulate_move if needed, and call commit_decision (or reply with valid JSON) with targetCountryId, actionType, and reasoning.`,
         ].join("\n\n")
       : [
           `Latest AI Agent Move (JSON):\n${req.aiMoveJson ?? "{}"}`,
+          `Phase: ${sim.gameStatus.phaseLabel} (${sim.gameStatus.phase}) | AI Win: ${sim.gameStatus.aiWinPct}% | Loss Pressure: ${sim.gameStatus.aiLossPct}% | AI Health: ${sim.gameStatus.aiHealthPct}%`,
           `Current Month: ${sim.month}/36 | AI Reach: ${sim.reachPct}% | Compute: ${sim.activeGw} GW | Cloning Gates: ${JSON.stringify(sim.cloningGates)}`,
-          `Inspect the simulation via your tools, test a counter-measure with simulate_move if needed, and call commit_decision (or reply with valid JSON) with defenseAction, targetCountryId, and reasoning.`,
+          `Inspect gameStatus and simulation regions via your tools, test a counter-measure with simulate_move if needed, and call commit_decision (or reply with valid JSON) with defenseAction, targetCountryId, and reasoning.`,
         ].join("\n\n");
 
   const messages: OpenAiMessage[] = [

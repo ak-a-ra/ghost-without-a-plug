@@ -203,7 +203,13 @@ export function App() {
 
   const executeOneTurn = useCallback(
     async (isManualStep = false) => {
-      if (turnInFlightRef.current || simRef.current.month >= 36) return;
+      if (
+        turnInFlightRef.current ||
+        simRef.current.month >= 36 ||
+        simRef.current.gameStatus.outcome !== "ongoing"
+      ) {
+        return;
+      }
 
       const currentCfg = configRef.current;
       const usesRemoteApi = currentCfg.engineMode !== "fallback";
@@ -372,7 +378,18 @@ export function App() {
           );
         }
 
-        if (simRef.current.month >= 36) {
+        if (simRef.current.gameStatus.outcome !== "ongoing") {
+          setIsRunning(false);
+          const gs = simRef.current.gameStatus;
+          appendAudit(
+            gs.outcome === "won" ? "AI Victory" : "Game Over",
+            gs.outcome === "won" ? "ai" : "gov",
+            "Global Campaign",
+            gs.phase,
+            gs.endReason || gs.phaseSummary,
+            simRef.current
+          );
+        } else if (simRef.current.month >= 36) {
           setIsRunning(false);
         }
       } finally {
@@ -387,14 +404,14 @@ export function App() {
   // Autonomous agent loop (respects per-minute rate limit automatically)
   useEffect(() => {
     if (!isRunning) return;
-    if (simRef.current.month >= 36) {
+    if (simRef.current.month >= 36 || simRef.current.gameStatus.outcome !== "ongoing") {
       setIsRunning(false);
       return;
     }
 
     const delayMs = sim.speed === 2 ? 1100 : 2200;
     const timer = setInterval(() => {
-      if (simRef.current.month >= 36) {
+      if (simRef.current.month >= 36 || simRef.current.gameStatus.outcome !== "ongoing") {
         setIsRunning(false);
         return;
       }
@@ -463,10 +480,12 @@ export function App() {
       setIsRunning(false);
       return;
     }
-    if (simRef.current.month >= 36) {
+    if (simRef.current.month >= 36 || simRef.current.gameStatus.outcome !== "ongoing") {
+      setAuditEntries([]);
       const fresh = createInitialSimState(sim.base, sim.rules, sim.layer, sim.speed);
       simRef.current = fresh;
       setSim(fresh);
+      resetRestSession("default", { base: sim.base, rules: sim.rules }).catch(() => {});
     }
     setIsRunning(true);
     setActiveTab("sim");
@@ -476,10 +495,12 @@ export function App() {
   };
 
   const handleStepTurn = () => {
-    if (simRef.current.month >= 36) {
+    if (simRef.current.month >= 36 || simRef.current.gameStatus.outcome !== "ongoing") {
+      setAuditEntries([]);
       const fresh = createInitialSimState(sim.base, sim.rules, sim.layer, sim.speed);
       simRef.current = fresh;
       setSim(fresh);
+      resetRestSession("default", { base: sim.base, rules: sim.rules }).catch(() => {});
     }
     void executeOneTurn(true);
   };
@@ -698,6 +719,7 @@ export function App() {
           onStepTurn={handleStepTurn}
           onToggleSpeed={handleToggleSpeed}
           onViewMap={() => setActiveTab("sim")}
+          onOpenApiExplorer={() => setActiveTab("api")}
         />
       )}
 

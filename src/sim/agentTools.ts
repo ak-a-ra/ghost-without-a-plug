@@ -11,6 +11,7 @@ import {
   VALID_ACTION_TYPES,
   VALID_DEFENSE_ACTIONS,
   areConstraintsActive,
+  computeGameStatus,
   computeStockpilesAndGates,
   createInitialSimState,
   evaluateAgentAction,
@@ -155,6 +156,19 @@ export function normalizeSimStateInput(
     );
     reconstructed.stockpiles = stockpiles;
     reconstructed.cloningGates = cloningGates;
+    reconstructed.gameStatus = computeGameStatus({
+      month: reconstructed.month,
+      base: reconstructed.base,
+      rules: reconstructed.rules,
+      reachPct: reconstructed.reachPct,
+      activeGw: reconstructed.activeGw,
+      robotsCloned: reconstructed.robotsCloned,
+      cloningGates,
+      stockpiles,
+      countryStates: reconstructed.countryStates,
+      defendedNodes: reconstructed.defendedNodes,
+      agentHistory: reconstructed.agentHistory,
+    });
     return reconstructed;
   } catch {
     return fallback;
@@ -371,6 +385,7 @@ export function executeSimToolCall(
       rules: sim.rules,
       constraintsActive: areConstraintsActive(sim.rules),
       ruleThresholds: RULE_THRESHOLDS,
+      gameStatus: sim.gameStatus,
       metrics: {
         activeComputeGw: sim.activeGw,
         elecTwhMo: sim.elecTwhMo,
@@ -387,7 +402,7 @@ export function executeSimToolCall(
     };
     return {
       output,
-      summary: `Mo ${sim.month}, reach ${sim.reachPct}%, ${sim.activeGw} GW, gates=${sim.cloningGates.allPassed ? "OPEN" : "LOCKED"}, blockades=${defendedCount}`,
+      summary: `Mo ${sim.month} [${sim.gameStatus.phase}], win ${sim.gameStatus.aiWinPct}%, health ${sim.gameStatus.aiHealthPct}%, reach ${sim.reachPct}%, gates=${sim.cloningGates.allPassed ? "OPEN" : "LOCKED"}, blockades=${defendedCount}`,
     };
   }
 
@@ -589,6 +604,7 @@ export function executeSimToolCall(
           robotsDelta: simRes.entry.robotsDelta,
           projectedCloningGates: simRes.nextState.cloningGates,
           projectedStockpiles: simRes.nextState.stockpiles,
+          projectedGameStatus: simRes.nextState.gameStatus,
         },
         summary: `${getTargetName(resolvedId)} (${actionType}) -> ${simRes.entry.outcome.toUpperCase()}${simRes.entry.blockedBy ? ` (${simRes.entry.blockedBy})` : ""}`,
       };
@@ -616,6 +632,7 @@ export function executeSimToolCall(
         msg: defRes.msg,
         projectedCloningGates: defRes.nextState.cloningGates,
         projectedReachPct: defRes.nextState.reachPct,
+        projectedGameStatus: defRes.nextState.gameStatus,
       },
       summary: `${defRes.targetName} (${defenseAction}) -> ${defRes.reclaimed ? "RECLAIM" : defRes.applied ? "HARDEN" : "IGNORED"}`,
     };

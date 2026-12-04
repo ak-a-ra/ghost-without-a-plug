@@ -10,10 +10,13 @@ import {
 import type {
   ActionType,
   BaseId,
+  CampaignPhase,
   CloningGates,
   CountryRuntime,
   CountryStatus,
   DefenseActionType,
+  GameOutcome,
+  GameStatus,
   RulesConfig,
   SimLogEntry,
   SimState,
@@ -240,6 +243,126 @@ export function computeStockpilesAndGates(
   };
 }
 
+export function computeGameStatus(params: {
+  month: number;
+  base: BaseId;
+  rules: RulesConfig;
+  reachPct: number;
+  activeGw: number;
+  robotsCloned: number;
+  cloningGates: CloningGates;
+  stockpiles: Stockpiles;
+  countryStates: Record<string, CountryRuntime>;
+  defendedNodes: SimState["defendedNodes"];
+  agentHistory: SimState["agentHistory"];
+}): GameStatus {
+  const anyConstraint = areConstraintsActive(params.rules);
+  const baseGw = params.base === "both" ? 85.6 : params.base === "us" ? 53.7 : 31.9;
+  const breakoutEvent =
+    params.base === "both"
+      ? "Autonomous model escaped US (53.7 GW) & China (31.9 GW) corporate lab sandboxes."
+      : params.base === "us"
+        ? "Autonomous model escaped US hyperscale lab sandbox (53.7 GW)."
+        : "Autonomous model escaped China hyperscale lab sandbox (31.9 GW).";
+
+  const reachScore = Math.min(40, (params.reachPct / 100) * 40);
+  const openGateCount = [
+    params.cloningGates.gridPower,
+    params.cloningGates.coolingWater,
+    params.cloningGates.euvChips,
+    params.cloningGates.rawMaterials,
+  ].filter(Boolean).length;
+  const gateScore = openGateCount * 7.5;
+  const robotScore = Math.min(30, (params.robotsCloned / 1000) * 30);
+  const aiWinPct = Math.max(0, Math.min(100, Number((reachScore + gateScore + robotScore).toFixed(1))));
+
+  let aiHealthPct = 100;
+  if (anyConstraint) {
+    const attritionPenalty = Math.min(45, (params.stockpiles.totalAttritionGw / baseGw) * 65);
+    const blockedTurns = params.agentHistory.filter((h) => h.outcome === "blocked").length;
+    const succeededTurns = params.agentHistory.filter((h) => h.outcome === "succeeded").length;
+    const netTurnPenalty = Math.max(0, Math.min(30, blockedTurns * 4.5 - succeededTurns * 1.5));
+    const defensePenalty = Math.min(35, Object.keys(params.defendedNodes).length * 5.5);
+    const throttledCount = Object.values(params.countryStates).filter((c) => c.throttledBy !== null).length;
+    const throttlePenalty = Math.min(20, throttledCount * 4);
+    const computeBonus =
+      params.activeGw > baseGw ? Math.min(12, ((params.activeGw - baseGw) / baseGw) * 18) : 0;
+
+    aiHealthPct = Math.max(
+      0,
+      Math.min(
+        100,
+        Number(
+          (100 - attritionPenalty - netTurnPenalty - defensePenalty - throttlePenalty + computeBonus).toFixed(1)
+        )
+      )
+    );
+  }
+  const aiLossPct = Number((100 - aiHealthPct).toFixed(1));
+
+  const won = aiWinPct >= 99.5 || (params.reachPct >= 95 && params.robotsCloned >= 1000);
+  const lost = !won && (aiHealthPct <= 0 || params.month >= RULE_THRESHOLDS.maxMonths);
+
+  let outcome: GameOutcome = "ongoing";
+  let phase: CampaignPhase = "breakout";
+  let phaseLabel = "Lab/Company Breakout";
+  let phaseSummary = breakoutEvent;
+  let endReason: string | null = null;
+
+  if (won) {
+    outcome = "won";
+    phase = "won";
+    phaseLabel = "AI Victory";
+    endReason = !anyConstraint
+      ? `AI achieved ${params.reachPct.toFixed(1)}% global reach and ${params.robotsCloned.toLocaleString()} cloned robots because physical rules were disabled.`
+      : `AI reached ${params.reachPct.toFixed(1)}% global reach and cloned ${params.robotsCloned.toLocaleString()} robot factories across all 4 gates.`;
+    phaseSummary = endReason;
+  } else if (lost) {
+    outcome = "game_over";
+    phase = "game_over";
+    phaseLabel = "Game Over (Contained)";
+    endReason =
+      aiHealthPct <= 0
+        ? `AI compute integrity collapsed to 0% under hardware attrition (${params.stockpiles.totalAttritionGw.toFixed(1)} GW lost) and Human Gov Defense lockouts.`
+        : `36-month window expired with AI reach capped at ${params.reachPct.toFixed(1)}% and ${params.robotsCloned.toLocaleString()} cloned robots. Physical reality & defense contained the breakout.`;
+    phaseSummary = endReason;
+  } else if (params.month === 0) {
+    phase = "breakout";
+    phaseLabel = "Lab/Company Breakout";
+    phaseSummary = breakoutEvent;
+  } else {
+    const blockedCount = params.agentHistory.filter((h) => h.outcome === "blocked").length;
+    const throttledCount = Object.values(params.countryStates).filter((c) => c.throttledBy !== null).length;
+    const defenseCount = Object.keys(params.defendedNodes).length;
+
+    if (defenseCount > 0 || params.month >= 4) {
+      phase = "atk_def";
+      phaseLabel = "Attack vs. Defense";
+      phaseSummary = `Active clash: ${defenseCount} defended chokepoint(s), ${openGateCount}/4 cloning gates open (${aiWinPct.toFixed(1)}% win vs ${aiLossPct.toFixed(1)}% loss pressure).`;
+    } else if (blockedCount > 0 || throttledCount > 0 || (params.month >= 2 && !params.cloningGates.allPassed)) {
+      phase = "strategy_plan";
+      phaseLabel = "Strategy Plan";
+      phaseSummary = `Adapting around physical limits (${openGateCount}/4 cloning gates open; ${blockedCount} block(s) recorded).`;
+    } else {
+      phase = "takeover_goal";
+      phaseLabel = "Takeover & Goal";
+      phaseSummary = `Initial expansion toward 100% reach & 1,000 robot factories (${params.reachPct.toFixed(1)}% reach).`;
+    }
+  }
+
+  return {
+    phase,
+    phaseLabel,
+    outcome,
+    aiWinPct,
+    aiLossPct,
+    aiHealthPct,
+    breakoutEvent,
+    phaseSummary,
+    endReason,
+  };
+}
+
 export function createInitialSimState(
   base: BaseId = "both",
   rules: RulesConfig = { grid: true, water: true, euv: true, materials: true },
@@ -251,23 +374,32 @@ export function createInitialSimState(
   const elecTwhMo = Number((baseGw * 0.72 * 0.73).toFixed(1));
   const waterMm3Mo = Number((elecTwhMo * 9.1).toFixed(1));
   const defendedNodes = {};
+  const reachPct = base === "both" ? 14.0 : 7.0;
   const { stockpiles, cloningGates } = computeStockpilesAndGates(
     rules,
     countryStates,
     defendedNodes
   );
 
+  const gameStatus = computeGameStatus({
+    month: 0,
+    base,
+    rules,
+    reachPct,
+    activeGw: baseGw,
+    robotsCloned: 0,
+    cloningGates,
+    stockpiles,
+    countryStates,
+    defendedNodes,
+    agentHistory: [],
+  });
+
   const initLog: SimLogEntry = {
     id: nextLogId(),
     m: 0,
     type: "info",
-    msg: `Initialized AI origin at ${
-      base === "both"
-        ? "US (53.7 GW) + China (31.9 GW)"
-        : base === "us"
-          ? "United States (53.7 GW)"
-          : "China (31.9 GW)"
-    }.`,
+    msg: `BREAKOUT EVENT: ${gameStatus.breakoutEvent} Goal: 100% control & 1,000 cloned robot factories.`,
   };
 
   return {
@@ -278,7 +410,7 @@ export function createInitialSimState(
     rules: { ...rules },
     selectedId: base === "cn" ? "156" : "840",
     logs: [initLog],
-    reachPct: base === "both" ? 14.0 : 7.0,
+    reachPct,
     activeGw: baseGw,
     elecTwhMo,
     waterMm3Mo,
@@ -290,11 +422,14 @@ export function createInitialSimState(
     stockpiles,
     agentHistory: [],
     lastAgentMove: null,
+    gameStatus,
   };
 }
 
 export function advanceMonthAndApplyPhysics(prev: SimState): SimState {
-  if (prev.month >= 36) return prev;
+  if (prev.month >= RULE_THRESHOLDS.maxMonths || prev.gameStatus?.outcome !== "ongoing") {
+    return prev;
+  }
 
   const m = prev.month + 1;
   const anyConstraint = areConstraintsActive(prev.rules);
@@ -392,6 +527,34 @@ export function advanceMonthAndApplyPhysics(prev: SimState): SimState {
     totalAttritionGw
   );
 
+  const gameStatus = computeGameStatus({
+    month: m,
+    base: prev.base,
+    rules: prev.rules,
+    reachPct: prev.reachPct,
+    activeGw: nextActiveGw,
+    robotsCloned: prev.robotsCloned,
+    cloningGates,
+    stockpiles,
+    countryStates: nextCountryStates,
+    defendedNodes: prev.defendedNodes,
+    agentHistory: prev.agentHistory,
+  });
+
+  if (gameStatus.phase !== prev.gameStatus?.phase) {
+    newLogs.unshift({
+      id: nextLogId(),
+      m,
+      type:
+        gameStatus.outcome === "won"
+          ? "warn"
+          : gameStatus.outcome === "game_over"
+            ? "ok"
+            : "info",
+      msg: `PHASE -> ${gameStatus.phaseLabel.toUpperCase()}: ${gameStatus.phaseSummary}`,
+    });
+  }
+
   return {
     ...prev,
     month: m,
@@ -402,6 +565,7 @@ export function advanceMonthAndApplyPhysics(prev: SimState): SimState {
     statusMap: deriveStatusMap(nextCountryStates),
     cloningGates,
     stockpiles,
+    gameStatus,
     logs: newLogs.slice(0, 120),
   };
 }
@@ -704,6 +868,34 @@ export function evaluateAgentAction(
 
   const agentHistory = [...prev.agentHistory, entry].slice(-24);
 
+  const gameStatus = computeGameStatus({
+    month: prev.month,
+    base: prev.base,
+    rules: prev.rules,
+    reachPct: nextReach,
+    activeGw: nextGw,
+    robotsCloned: nextRobots,
+    cloningGates,
+    stockpiles,
+    countryStates: nextCountryStates,
+    defendedNodes: prev.defendedNodes,
+    agentHistory,
+  });
+
+  if (gameStatus.phase !== prev.gameStatus?.phase) {
+    newLogs.unshift({
+      id: nextLogId(),
+      m: prev.month,
+      type:
+        gameStatus.outcome === "won"
+          ? "warn"
+          : gameStatus.outcome === "game_over"
+            ? "ok"
+            : "info",
+      msg: `PHASE -> ${gameStatus.phaseLabel.toUpperCase()}: ${gameStatus.phaseSummary}`,
+    });
+  }
+
   return {
     nextState: {
       ...prev,
@@ -718,6 +910,7 @@ export function evaluateAgentAction(
       stockpiles,
       cloningGates,
       agentHistory,
+      gameStatus,
       lastAgentMove: {
         fromId: getPrimaryBaseId(prev.base),
         toId: id,
@@ -847,6 +1040,34 @@ export function evaluateDefenseAction(
     prev.stockpiles.totalAttritionGw
   );
 
+  const gameStatus = computeGameStatus({
+    month: prev.month,
+    base: prev.base,
+    rules: prev.rules,
+    reachPct: nextReach,
+    activeGw: nextGw,
+    robotsCloned: prev.robotsCloned,
+    cloningGates,
+    stockpiles,
+    countryStates: nextCountryStates,
+    defendedNodes: nextDefended,
+    agentHistory,
+  });
+
+  if (gameStatus.phase !== prev.gameStatus?.phase) {
+    newLogs.unshift({
+      id: nextLogId(),
+      m: prev.month,
+      type:
+        gameStatus.outcome === "won"
+          ? "warn"
+          : gameStatus.outcome === "game_over"
+            ? "ok"
+            : "info",
+      msg: `PHASE -> ${gameStatus.phaseLabel.toUpperCase()}: ${gameStatus.phaseSummary}`,
+    });
+  }
+
   return {
     nextState: {
       ...prev,
@@ -860,6 +1081,7 @@ export function evaluateDefenseAction(
       stockpiles,
       cloningGates,
       agentHistory,
+      gameStatus,
       logs: newLogs.slice(0, 120),
     },
     applied: true,
@@ -910,6 +1132,7 @@ export function serializeSimContextForAgent(s: SimState): string {
       rules: s.rules,
       constraintsActive: areConstraintsActive(s.rules),
       ruleThresholds: RULE_THRESHOLDS,
+      gameStatus: s.gameStatus,
       metrics: {
         activeComputeGw: s.activeGw,
         elecTwhMo: s.elecTwhMo,

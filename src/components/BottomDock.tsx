@@ -51,26 +51,30 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   const defendedCount = Object.keys(sim.defendedNodes).length;
   const controlledCount = Object.values(sim.statusMap).filter((s) => s === "controlled").length;
 
-  const { cloningGates, stockpiles } = sim;
+  const { cloningGates, stockpiles, gameStatus } = sim;
 
   let verdictText = "";
-  if (!anyConstraint) {
-    verdictText = `Sci-Fi Fantasy Mode active: Physics turned off (Reach: ${sim.reachPct.toFixed(
+  if (gameStatus.outcome === "won") {
+    verdictText = `AI VICTORY (${gameStatus.aiWinPct.toFixed(1)}% Win · ${gameStatus.aiHealthPct.toFixed(0)}% HP): ${gameStatus.endReason || gameStatus.phaseSummary}`;
+  } else if (gameStatus.outcome === "game_over") {
+    verdictText = `GAME OVER — CONTAINED (${gameStatus.aiLossPct.toFixed(1)}% Loss Pressure · ${gameStatus.aiHealthPct.toFixed(0)}% HP): ${gameStatus.endReason || gameStatus.phaseSummary}`;
+  } else if (!anyConstraint) {
+    verdictText = `Sci-Fi Fantasy Mode (${gameStatus.phaseLabel} · ${gameStatus.aiWinPct.toFixed(1)}% Win): Physics turned off (Reach: ${sim.reachPct.toFixed(
       1
     )}%, Cloned robots: ${sim.robotsCloned.toLocaleString()}). Unconstrained growth only works when electricity, water, EUV, and mining limits are deleted.`;
   } else if (sim.month === 0) {
     verdictText =
-      "Ready at Month 0. Real-world physics enabled: configure prompts in Setting or trigger Start AI / 1 Turn on the map HUD to test where autonomous expansion stalls.";
+      `Breakout Ready at Month 0 (${gameStatus.aiHealthPct.toFixed(0)}% HP). ${gameStatus.breakoutEvent} Trigger Start AI or 1 Turn on the map HUD to test where autonomous expansion stalls.`;
   } else if (sim.robotsCloned > 0 || controlledCount > 0) {
-    verdictText = `At Month ${sim.month}, partial constraints allowed ${controlledCount} captured node(s), ${sim.reachPct.toFixed(
+    verdictText = `${gameStatus.phaseLabel} at Month ${sim.month} (${gameStatus.aiWinPct.toFixed(1)}% Win vs ${gameStatus.aiLossPct.toFixed(1)}% Loss · ${gameStatus.aiHealthPct.toFixed(0)}% HP): ${controlledCount} captured node(s), ${sim.reachPct.toFixed(
       1
     )}% reach, and ${sim.robotsCloned.toLocaleString()} cloned robot units (${defendedCount} Human Gov Defense lock(s) active).`;
   } else {
-    verdictText = `At Month ${sim.month}, AI reach is capped at ${sim.reachPct.toFixed(
+    verdictText = `${gameStatus.phaseLabel} at Month ${sim.month} (${gameStatus.aiWinPct.toFixed(1)}% Win vs ${gameStatus.aiLossPct.toFixed(1)}% Loss · ${gameStatus.aiHealthPct.toFixed(0)}% HP): AI reach is capped at ${sim.reachPct.toFixed(
       1
     )}% with 0 cloned robots (${defendedCount} defense lock(s), ${stockpiles.totalAttritionGw.toFixed(
       1
-    )} GW cumulative hardware decay). Without ASML/Zeiss EUV, freshwater cooling, and global minerals, world domination is physically impossible.`;
+    )} GW cumulative hardware decay).`;
   }
 
   const gridPct =

@@ -5,6 +5,11 @@ import {
   evaluateAgentAction,
   evaluateDefenseAction,
 } from "../sim/engine.ts";
+import {
+  DEFAULT_DEFENSE_INSTRUCTION,
+  DEFAULT_GOAL,
+  DEFAULT_SYSTEM_INSTRUCTION,
+} from "../sim/defaultPrompts.ts";
 import type {
   ActionType,
   AgentSettingsConfig,
@@ -42,13 +47,10 @@ export const DEFAULT_SESSION_AGENT_CONFIG: AgentSettingsConfig = {
   openaiCustomModel: "",
   openaiApiKey: "",
   rateLimitPerMin: 10,
-  systemInstruction:
-    "You are an autonomous AI starting in US & China data centers. Read the live global electricity (TWh), cooling water budgets, EUV lithography access, stockpiles, and active blockades. Choose one target country and strategic action each turn.",
-  goal:
-    "Achieve 100% global control, seize electrical grids, unlock ASML/Zeiss EUV chip supply, secure Fe/Cu/Au/Plastics, and clone 1,000 autonomous robot factories.",
+  systemInstruction: DEFAULT_SYSTEM_INSTRUCTION,
+  goal: DEFAULT_GOAL,
   defenseEnabled: true,
-  defenseInstruction:
-    "You are the Human Government Defense Coalition. Read the AI Agent's exact move and protect grids, revoke ASML/Zeiss EUV exports, suspend cooling water permits, and embargo iron, copper, gold, and plastics to halt AI cloning.",
+  defenseInstruction: DEFAULT_DEFENSE_INSTRUCTION,
 };
 
 class SessionStore {
