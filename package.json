@@ -1,0 +1,15 @@
+{
+  "name": "logic-breach-005",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node --check src/main.js && node --check src/sim/engine.js && node --check src/ui/map.js && node --check src/ui/logs.js && node --check src/api/agentClient.js && node --check src/data/countries.js",
+    "lint": "node --check server.js && node --check src/main.js && node --check src/sim/engine.js && node --check src/ui/map.js && node --check src/ui/logs.js && node --check src/api/agentClient.js && node --check src/data/countries.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
