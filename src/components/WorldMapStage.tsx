@@ -431,7 +431,7 @@ export const WorldMapStage: React.FC<WorldMapStageProps> = ({
         </div>
       </div>
 
-      {/* Dominant D3 Map Viewport */}
+      {/* Dominant D3 2D Map Viewport */}
       <div
         ref={containerRef}
         className="w-full h-[380px] sm:h-[460px] lg:h-[580px] bg-slate-100 dark:bg-slate-950 relative select-none"

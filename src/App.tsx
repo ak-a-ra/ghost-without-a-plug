@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Moon, Sun } from "lucide-react";
+import { Check, ChevronDown, Map, Menu, Moon, ScrollText, Settings, Sun } from "lucide-react";
 import {
   advanceMonthAndApplyPhysics,
   areConstraintsActive,
@@ -36,6 +36,7 @@ const ONE_MINUTE_MS = 60_000;
 
 export function App() {
   const [activeTab, setActiveTab] = useState<"sim" | "settings" | "logs">("sim");
+  const [navMenuOpen, setNavMenuOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     typeof document !== "undefined" && document.documentElement.classList.contains("dark")
       ? "dark"
@@ -75,12 +76,41 @@ export function App() {
 
   const turnInFlightRef = useRef(false);
   const apiCallTimestampsRef = useRef<number[]>([]);
+  const navMenuRef = useRef<HTMLDivElement | null>(null);
+  const navTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     fetchServerAgentStatus().then((status) => {
       setGeminiConfigured(status.geminiConfigured);
     });
   }, []);
+
+  useEffect(() => {
+    if (!navMenuOpen) return;
+
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      if (navMenuRef.current && !navMenuRef.current.contains(event.target as Node)) {
+        setNavMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setNavMenuOpen(false);
+        navTriggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [navMenuOpen]);
 
   const handleToggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -410,53 +440,115 @@ export function App() {
     setSim((prev) => ({ ...prev, speed: prev.speed === 1 ? 2 : 1 }));
   };
 
+  const navItems: Array<{
+    id: "sim" | "settings" | "logs";
+    label: string;
+    icon: typeof Map;
+    count?: number;
+  }> = [
+    { id: "sim", label: "2D Map Simulator", icon: Map },
+    { id: "settings", label: "Setting", icon: Settings },
+    { id: "logs", label: "AI Audit Logs", icon: ScrollText, count: auditEntries.length },
+  ];
+
+  const activeNavItem = navItems.find((item) => item.id === activeTab) ?? navItems[0];
+
+  const handleSelectNavTab = (tabId: "sim" | "settings" | "logs") => {
+    setActiveTab(tabId);
+    setNavMenuOpen(false);
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* Strict 3-Zone Top Bar */}
-      <header className="border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur px-6 py-3">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-6">
-          <div className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+      <header className="relative z-40 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3 sm:px-6 py-2.5">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-6">
+          <div className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
             Logic Breach 005
           </div>
 
-          <nav className="flex items-center gap-6 text-xs sm:text-sm font-medium">
+          <div ref={navMenuRef} className="relative min-w-0">
             <button
+              ref={navTriggerRef}
               type="button"
-              onClick={() => setActiveTab("sim")}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                activeTab === "sim"
-                  ? "text-slate-950 dark:text-white border-cyan-600 dark:border-cyan-400 font-semibold"
-                  : "text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-slate-200"
-              }`}
+              id="primary-nav-trigger"
+              aria-haspopup="menu"
+              aria-expanded={navMenuOpen}
+              aria-controls="primary-nav-menu"
+              onClick={() => setNavMenuOpen((prev) => !prev)}
+              className="min-h-[40px] max-w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 flex items-center gap-2 text-xs sm:text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 whitespace-nowrap"
             >
-              2D Map Simulator
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("settings")}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                activeTab === "settings"
-                  ? "text-slate-950 dark:text-white border-cyan-600 dark:border-cyan-400 font-semibold"
-                  : "text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-slate-200"
-              }`}
-            >
-              Setting
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("logs")}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                activeTab === "logs"
-                  ? "text-slate-950 dark:text-white border-cyan-600 dark:border-cyan-400 font-semibold"
-                  : "text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-slate-200"
-              }`}
-            >
-              AI Audit Logs{" "}
-              <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                ({auditEntries.length})
+              <Menu className="w-4 h-4 shrink-0 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+              <span className="truncate">
+                {activeNavItem.label}
+                {activeNavItem.count !== undefined && (
+                  <span className="ml-1 font-mono tabular-nums text-slate-500 dark:text-slate-400 font-medium">
+                    ({activeNavItem.count})
+                  </span>
+                )}
               </span>
+              <ChevronDown
+                className={`w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400 transition-transform duration-150 ${
+                  navMenuOpen ? "rotate-180" : ""
+                }`}
+                aria-hidden="true"
+              />
             </button>
-          </nav>
+
+            {navMenuOpen && (
+              <nav
+                id="primary-nav-menu"
+                role="menu"
+                aria-labelledby="primary-nav-trigger"
+                className="absolute left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 top-full mt-2 w-60 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg py-1.5 z-50"
+              >
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = item.id === activeTab;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => handleSelectNavTab(item.id)}
+                      className={`min-h-[44px] w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-500 ${
+                        isActive
+                          ? "bg-slate-100 dark:bg-slate-800 text-slate-950 dark:text-white font-semibold"
+                          : "text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-950 dark:hover:text-white font-medium"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            isActive
+                              ? "text-cyan-600 dark:text-cyan-400"
+                              : "text-slate-500 dark:text-slate-400"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate whitespace-nowrap">{item.label}</span>
+                      </span>
+
+                      <span className="flex items-center gap-2 shrink-0">
+                        {item.count !== undefined && (
+                          <span className="font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400">
+                            ({item.count})
+                          </span>
+                        )}
+                        {isActive && (
+                          <Check
+                            className="w-4 h-4 text-cyan-600 dark:text-cyan-400"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+          </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -464,7 +556,7 @@ export function App() {
               onClick={handleToggleTheme}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
               title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-              className="p-2 rounded-lg text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 transition shrink-0"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 transition shrink-0"
             >
               {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -473,7 +565,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setIsRunning(false)}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition whitespace-nowrap shrink-0"
+                className="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition whitespace-nowrap shrink-0"
               >
                 Stop AI Agent
               </button>
@@ -482,7 +574,7 @@ export function App() {
             <button
               type="button"
               onClick={handleReset}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 transition whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 transition whitespace-nowrap shrink-0"
             >
               Reset
             </button>
