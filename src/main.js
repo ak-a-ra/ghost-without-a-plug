@@ -5,7 +5,6 @@ import {
   setLayer,
   setRule,
   state,
-  stepMonth,
   subscribe,
   toggleSciFiMode
 } from "./sim/engine.js";
@@ -16,22 +15,64 @@ import { runOneAiTurn } from "./api/agentClient.js";
 let agentRunning = false;
 let agentTimer = null;
 
-function syncPlayPauseButton() {
-  const btn = document.getElementById("btnPlayPause");
-  if (!btn) return;
+function syncAgentButtons() {
+  const btn = document.getElementById("btnStartAgent");
+  const headerStop = document.getElementById("btnStopAgentHeader");
 
-  if (state.month >= 36 && !state.playing) {
-    btn.textContent = "Completed (36 Mo)";
-    btn.className =
-      "px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition";
-  } else if (state.playing) {
-    btn.textContent = "Pause";
-    btn.className =
-      "px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition";
-  } else {
-    btn.textContent = "Play Simulation";
-    btn.className =
-      "px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition";
+  if (btn) {
+    if (agentRunning) {
+      btn.textContent = "Stop AI Agent";
+      btn.className =
+        "px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition";
+    } else if (state.month >= 36) {
+      btn.textContent = "Restart AI Agent (36 Mo)";
+      btn.className =
+        "px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition";
+    } else {
+      btn.textContent = "Start AI Agent";
+      btn.className =
+        "px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition";
+    }
+  }
+
+  if (headerStop) {
+    if (agentRunning) {
+      headerStop.classList.remove("hidden");
+    } else {
+      headerStop.classList.add("hidden");
+    }
+  }
+}
+
+export function switchTab(tab) {
+  const tabSim = document.getElementById("tabSim");
+  const tabSettings = document.getElementById("tabSettings");
+  const tabLogs = document.getElementById("tabLogs");
+  const pageSim = document.getElementById("pageSim");
+  const pageSettings = document.getElementById("pageSettings");
+  const pageLogs = document.getElementById("pageLogs");
+
+  const activeCls = "px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-600 text-white transition";
+  const idleCls = "px-2.5 py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition";
+
+  if (pageSim) pageSim.classList.toggle("hidden", tab !== "sim");
+
+  if (pageSettings) {
+    pageSettings.classList.toggle("hidden", tab !== "settings");
+    pageSettings.classList.toggle("flex", tab === "settings");
+  }
+
+  if (pageLogs) {
+    pageLogs.classList.toggle("hidden", tab !== "logs");
+    pageLogs.classList.toggle("flex", tab === "logs");
+  }
+
+  if (tabSim) tabSim.className = tab === "sim" ? activeCls : idleCls;
+  if (tabSettings) tabSettings.className = tab === "settings" ? activeCls : idleCls;
+  if (tabLogs) tabLogs.className = tab === "logs" ? activeCls : idleCls;
+
+  if (tab === "logs") {
+    renderFullLogPage();
   }
 }
 
@@ -59,19 +100,47 @@ function updateUI() {
 
   const vEl = document.getElementById("verdictText");
   if (vEl) {
+    const defendedCount = Object.keys(state.defendedNodes || {}).length;
+    const controlledCount = Object.values(state.statusMap || {}).filter((s) => s === "controlled").length;
+
     if (!anyConstraint) {
       vEl.textContent =
-        "Sci-Fi Fantasy Mode active: Physics turned off. Notice how 'AI rules the world' only works when you delete electricity, water, EUV, and mining constraints.";
+        `Sci-Fi Fantasy Mode active: Physics turned off (Reach: ${state.reachPct.toFixed(1)}%, Cloned robots: ${state.robotsCloned.toLocaleString()}). Notice how 'AI rules the world' only works when you delete electricity, water, EUV, and mining constraints.`;
     } else if (state.month === 0) {
       vEl.textContent =
-        "Ready. Real-world physics enabled: press Play or +1 Month to test where an AI takeover stalls.";
+        "Ready. Real-world physics enabled: open Setting and click Start AI Agent or Run 1 AI Turn to test where an AI takeover stalls.";
+    } else if (state.robotsCloned > 0 || controlledCount > 0) {
+      vEl.textContent =
+        `At Month ${state.month}, partial constraints allowed ${controlledCount} captured node(s), ${state.reachPct.toFixed(1)}% reach, and ${state.robotsCloned.toLocaleString()} cloned robot units (${defendedCount} Human Gov Defense lock(s) active). Re-enable all four physical rules to enforce full infrastructure limits.`;
     } else {
-      vEl.textContent = `At Month ${state.month}, AI global reach is capped at ${state.reachPct.toFixed(1)}% with 0 cloned robot factories. Without human-run grids, freshwater cooling, ASML/Zeiss EUV, and global iron/copper/gold/plastic supply, world domination is physically impossible.`;
+      vEl.textContent =
+        `At Month ${state.month}, AI global reach is capped at ${state.reachPct.toFixed(1)}% with 0 cloned robot factories (${defendedCount} Human Gov Defense lock(s) active). Without human-run grids, freshwater cooling, ASML/Zeiss EUV, and global iron/copper/gold/plastic supply, world domination is physically impossible.`;
+    }
+  }
+
+  const settingsStatusEl = document.getElementById("settingsStatusText");
+  if (settingsStatusEl) {
+    const last = state.agentHistory[state.agentHistory.length - 1];
+    if (!last) {
+      settingsStatusEl.textContent =
+        "Ready at Month 0. Click Start AI Agent to run live on the 2D Map Simulator, or Run 1 AI Turn to test a single turn.";
+    } else {
+      const defNote = last.defenseAction ? ` | Defense: ${last.defenseAction}` : "";
+      settingsStatusEl.textContent =
+        `Month ${state.month}/36 · Reach ${state.reachPct.toFixed(1)}% · ${state.activeGw.toFixed(1)} GW · Last AI move: ${last.targetName} (${last.actionType}) -> ${last.outcome.toUpperCase()}${defNote}`;
     }
   }
 
   const logEl = document.getElementById("eventLog");
   if (logEl) {
+    const esc = (v) =>
+      String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
     logEl.innerHTML = state.logs
       .map((l) => {
         const cls =
@@ -82,7 +151,7 @@ function updateUI() {
               : l.type === "ok"
                 ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-200"
                 : "border-slate-800 bg-slate-950 text-slate-300";
-        return `<div class="border ${cls} rounded px-2 py-1.5"><span class="font-bold">[Mo ${l.m}]</span> ${l.msg}</div>`;
+        return `<div class="border ${cls} rounded px-2 py-1.5"><span class="font-bold">[Mo ${esc(l.m)}]</span> ${esc(l.msg)}</div>`;
       })
       .join("");
   }
@@ -92,7 +161,7 @@ function updateUI() {
     modeBtn.textContent = anyConstraint ? "Try Sci-Fi Fantasy Mode" : "Restore Real-World Physics";
   }
 
-  syncPlayPauseButton();
+  syncAgentButtons();
   updateLegend();
   updateInspector();
   renderMap();
@@ -104,46 +173,32 @@ function stopAgentLoop() {
     clearInterval(agentTimer);
     agentTimer = null;
   }
-  const btn = document.getElementById("btnStartAgent");
-  if (btn) {
-    btn.textContent = "Start AI Agent";
-    btn.className =
-      "px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition";
-  }
+  syncAgentButtons();
+}
+
+function startAgentLoopInterval() {
+  if (agentTimer) clearInterval(agentTimer);
+  const intervalMs = state.speed === 2 ? 900 : 1800;
+  agentTimer = setInterval(() => {
+    if (state.month >= 36) {
+      stopAgentLoop();
+      return;
+    }
+    runOneAiTurn();
+  }, intervalMs);
 }
 
 function bindControls() {
-  const btnPlayPause = document.getElementById("btnPlayPause");
-  const btnStep = document.getElementById("btnStep");
   const btnReset = document.getElementById("btnReset");
-  const btnSpeed = document.getElementById("btnSpeed");
-
-  btnPlayPause?.addEventListener("click", () => {
-    if (state.month >= 36) initState();
-    state.playing = !state.playing;
-    if (state.playing) {
-      state.timer = setInterval(stepMonth, state.speed === 2 ? 500 : 1000);
-    } else if (state.timer) {
-      clearInterval(state.timer);
-      state.timer = null;
-    }
-    syncPlayPauseButton();
-  });
-
-  btnStep?.addEventListener("click", stepMonth);
+  const btnStopHeader = document.getElementById("btnStopAgentHeader");
 
   btnReset?.addEventListener("click", () => {
     stopAgentLoop();
     initState();
   });
 
-  btnSpeed?.addEventListener("click", (e) => {
-    state.speed = state.speed === 1 ? 2 : 1;
-    e.currentTarget.textContent = `${state.speed}x`;
-    if (state.playing && state.timer) {
-      clearInterval(state.timer);
-      state.timer = setInterval(stepMonth, state.speed === 2 ? 500 : 1000);
-    }
+  btnStopHeader?.addEventListener("click", () => {
+    stopAgentLoop();
   });
 
   document.querySelectorAll(".base-btn").forEach((btn) => {
@@ -230,12 +285,20 @@ function bindControls() {
     }
   });
 
-  // Agent controls
+  // Agent controls (in Setting page)
   const sysPromptEl = document.getElementById("aiSysPrompt");
   const defaultSysPrompt = sysPromptEl ? sysPromptEl.value : "";
 
   document.getElementById("btnResetPrompt")?.addEventListener("click", () => {
     if (sysPromptEl) sysPromptEl.value = defaultSysPrompt;
+  });
+
+  document.getElementById("btnAgentSpeed")?.addEventListener("click", (e) => {
+    state.speed = state.speed === 1 ? 2 : 1;
+    e.currentTarget.textContent = `${state.speed}x`;
+    if (agentRunning) {
+      startAgentLoopInterval();
+    }
   });
 
   document.getElementById("btnStepAgent")?.addEventListener("click", () => {
@@ -250,54 +313,18 @@ function bindControls() {
     }
     if (state.month >= 36) initState();
     agentRunning = true;
-    const btn = document.getElementById("btnStartAgent");
-    if (btn) {
-      btn.textContent = "Stop AI Agent";
-      btn.className =
-        "px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition";
-    }
+    syncAgentButtons();
+    switchTab("sim");
     runOneAiTurn();
-    agentTimer = setInterval(() => {
-      if (state.month >= 36) {
-        stopAgentLoop();
-        return;
-      }
-      runOneAiTurn();
-    }, 1800);
+    startAgentLoopInterval();
   });
 
   // Tab switching
-  const tabSim = document.getElementById("tabSim");
-  const tabLogs = document.getElementById("tabLogs");
-  const pageSim = document.getElementById("pageSim");
-  const pageLogs = document.getElementById("pageLogs");
-
-  tabSim?.addEventListener("click", () => {
-    pageSim?.classList.remove("hidden");
-    pageLogs?.classList.add("hidden");
-    pageLogs?.classList.remove("flex");
-    if (tabSim) {
-      tabSim.className = "px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-600 text-white transition";
-    }
-    if (tabLogs) {
-      tabLogs.className =
-        "px-2.5 py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition";
-    }
-  });
-
-  tabLogs?.addEventListener("click", () => {
-    pageSim?.classList.add("hidden");
-    pageLogs?.classList.remove("hidden");
-    pageLogs?.classList.add("flex");
-    if (tabLogs) {
-      tabLogs.className = "px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-600 text-white transition";
-    }
-    if (tabSim) {
-      tabSim.className =
-        "px-2.5 py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition";
-    }
-    renderFullLogPage();
-  });
+  document.getElementById("tabSim")?.addEventListener("click", () => switchTab("sim"));
+  document.getElementById("tabSettings")?.addEventListener("click", () => switchTab("settings"));
+  document.getElementById("tabLogs")?.addEventListener("click", () => switchTab("logs"));
+  document.getElementById("btnGoSettings")?.addEventListener("click", () => switchTab("settings"));
+  document.getElementById("btnViewMapFromSettings")?.addEventListener("click", () => switchTab("sim"));
 
   initLogControls();
 }

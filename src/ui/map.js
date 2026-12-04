@@ -119,6 +119,26 @@ export function updateLegend() {
     .join("");
 }
 
+function formatCountrySimStatus(id) {
+  const st = state.statusMap[id];
+  const def = state.defendedNodes?.[id];
+  const statusLabel =
+    st === "base"
+      ? "AI Base"
+      : st === "controlled"
+        ? "AI Controlled"
+        : st === "stalled_grid"
+          ? "Blocked: Grid"
+          : st === "stalled_water"
+            ? "Blocked: Water"
+            : st === "stalled_supply"
+              ? "Blocked: EUV/Supply"
+              : OFFGRID_AFRICA_IDS.has(id) && state.rules.grid
+                ? "Off-Grid"
+                : "Open";
+  return def ? `${statusLabel} · Defended (${def.type})` : statusLabel;
+}
+
 export function updateInspector() {
   const info = COUNTRY_DATA[state.selectedId];
   const titleEl = document.getElementById("inspTitle");
@@ -127,18 +147,22 @@ export function updateInspector() {
   const metricsEl = document.getElementById("inspMetrics");
   if (!titleEl || !badgeEl || !descEl || !metricsEl) return;
 
+  const liveStatus = formatCountrySimStatus(state.selectedId);
+  const def = state.defendedNodes?.[state.selectedId];
+
   if (!info) {
     titleEl.textContent = "Region Without Major AI/Mineral Hub";
-    badgeEl.textContent = "Blocked";
-    descEl.textContent =
-      "Lacks hyperscale data centers, EUV fabs, or primary grid capacity required for autonomous AI expansion.";
+    badgeEl.textContent = liveStatus;
+    descEl.textContent = def
+      ? `${def.reason} Lacks hyperscale data centers, EUV fabs, or primary grid capacity.`
+      : "Lacks hyperscale data centers, EUV fabs, or primary grid capacity required for autonomous AI expansion.";
     metricsEl.innerHTML = "";
     return;
   }
 
   titleEl.textContent = info.name;
-  badgeEl.textContent = info.role;
-  descEl.textContent = info.takeoverNote;
+  badgeEl.textContent = `${info.role} · ${liveStatus}`;
+  descEl.textContent = def ? `${info.takeoverNote} [Defense: ${def.reason}]` : info.takeoverNote;
   const twhMo = (info.twhYear / 12).toFixed(1);
   metricsEl.innerHTML = `
     <div class="bg-slate-950 border border-slate-800 rounded p-2"><div class="text-[10px] text-slate-400">Electricity</div><div class="font-bold text-yellow-300">${info.twhYear.toLocaleString()} TWh/yr <span class="text-slate-400 font-normal">(${twhMo}/mo)</span></div></div>
@@ -170,6 +194,7 @@ export function drawSupplyArcs() {
     if (!src) return;
     bases.forEach((b) => {
       const blocked =
+        Boolean(state.defendedNodes?.[depId]) ||
         (state.rules.euv && (depId === "528" || depId === "276" || depId === "158")) ||
         (state.rules.materials &&
           (depId === "036" || depId === "076" || depId === "152" || depId === "180" || depId === "682"));
@@ -179,12 +204,30 @@ export function drawSupplyArcs() {
         .attr("y1", src[1])
         .attr("x2", b.pt[0])
         .attr("y2", b.pt[1])
-        .attr("stroke", blocked && state.month > 1 ? "#f43f5e" : "#38bdf8")
+        .attr("stroke", blocked && state.month >= 1 ? "#f43f5e" : "#38bdf8")
         .attr("stroke-width", 1.1)
-        .attr("stroke-dasharray", blocked && state.month > 1 ? "3,3" : "none")
+        .attr("stroke-dasharray", blocked && state.month >= 1 ? "3,3" : "none")
         .attr("opacity", 0.45);
     });
   });
+
+  // Live AI Agent tactical arc from base to latest target
+  if (state.lastAgentMove && centroids[state.lastAgentMove.toId]) {
+    const fromPt = centroids[state.lastAgentMove.fromId] || bases[0]?.pt;
+    const toPt = centroids[state.lastAgentMove.toId];
+    if (fromPt && toPt && state.lastAgentMove.fromId !== state.lastAgentMove.toId) {
+      gArcs
+        .append("line")
+        .attr("x1", fromPt[0])
+        .attr("y1", fromPt[1])
+        .attr("x2", toPt[0])
+        .attr("y2", toPt[1])
+        .attr("stroke", state.lastAgentMove.succeeded ? "#10b981" : "#fb7185")
+        .attr("stroke-width", 2.2)
+        .attr("stroke-dasharray", state.lastAgentMove.succeeded ? "none" : "5,3")
+        .attr("opacity", 0.9);
+    }
+  }
 
   // Base pulse rings
   bases.forEach((b) => {
@@ -207,17 +250,39 @@ export function drawSupplyArcs() {
       .attr("stroke-width", 1);
   });
 
-  // Hub dots
-  Object.keys(COUNTRY_DATA).forEach((id) => {
-    if (id === "840" || id === "156") return;
-    const pt = centroids[id];
+  // Defense shield rings
+  Object.keys(state.defendedNodes || {}).forEach((defId) => {
+    const pt = centroids[defId];
     if (!pt) return;
     gNodes
       .append("circle")
       .attr("cx", pt[0])
       .attr("cy", pt[1])
+      .attr("r", 6.5)
+      .attr("fill", "none")
+      .attr("stroke", "#fb7185")
+      .attr("stroke-width", 1.4)
+      .attr("stroke-dasharray", "2,2");
+  });
+
+  // Hub dots
+  Object.keys(COUNTRY_DATA).forEach((id) => {
+    if (id === "840" || id === "156") return;
+    const pt = centroids[id];
+    if (!pt) return;
+    const st = state.statusMap[id];
+    const dotColor =
+      id === state.selectedId
+        ? "#ffffff"
+        : st === "controlled"
+          ? "#10b981"
+          : "#f59e0b";
+    gNodes
+      .append("circle")
+      .attr("cx", pt[0])
+      .attr("cy", pt[1])
       .attr("r", 3)
-      .attr("fill", id === state.selectedId ? "#ffffff" : "#f59e0b")
+      .attr("fill", dotColor)
       .attr("stroke", "#0f172a")
       .attr("stroke-width", 0.8)
       .style("cursor", "pointer")
