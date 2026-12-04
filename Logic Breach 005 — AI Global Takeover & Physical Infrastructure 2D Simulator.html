@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Logic Breach 005 — AI Global Takeover & Physical Infrastructure 2D Simulator</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .country-path { transition: fill 0.25s ease, stroke 0.2s ease; cursor: pointer; }
+    .country-path:hover { stroke: #f8fafc; stroke-width: 1.2px; }
+    @keyframes pulseRing {
+      0% { r: 5; opacity: 0.9; }
+      100% { r: 18; opacity: 0; }
+    }
+    .pulse-ring { animation: pulseRing 2s infinite ease-out; }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-4 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 text-xs font-bold uppercase tracking-wider rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">Logic Breach 005</span>
+          <h1 class="text-base sm:text-lg font-bold text-white">AI Global Takeover vs. Physical Reality (2D Map Simulator)</h1>
+        </div>
+        <p class="text-xs text-slate-400 mt-0.5">Testing whether AI based in the US &amp; China can rule the world, control electricity, or clone robots when real-world grid, water, EUV chip, and raw-material limits apply.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 mr-1">
+          <button id="tabSim" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-600 text-white transition">2D Map Simulator</button>
+          <button id="tabLogs" class="px-2.5 py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition">AI Audit Logs <span id="logCountBadge" class="ml-1 px-1.5 py-0.2 rounded-full bg-slate-800 text-[10px]">0</span></button>
+        </div>
+        <button id="btnPlayPause" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition">Play Simulation</button>
+        <button id="btnStep" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">+1 Month</button>
+        <button id="btnSpeed" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">1x</button>
+        <button id="btnReset" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Telemetry Strip -->
+  <section class="border-b border-slate-800 bg-slate-900/40 px-4 py-2.5">
+    <div class="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
+        <div class="text-[11px] text-slate-400">Timeline</div>
+        <div id="statTime" class="text-sm font-bold text-white">Month 0 (Yr 0.0)</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
+        <div class="text-[11px] text-slate-400">Global Takeover Reach</div>
+        <div id="statReach" class="text-sm font-bold text-amber-400">0.0%</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
+        <div class="text-[11px] text-slate-400">Active AI Compute</div>
+        <div id="statCompute" class="text-sm font-bold text-cyan-400">85.6 GW</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
+        <div class="text-[11px] text-slate-400">Monthly Electricity</div>
+        <div id="statElec" class="text-sm font-bold text-yellow-300">0.0 TWh/mo</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
+        <div class="text-[11px] text-slate-400">Cooling Water Burn</div>
+        <div id="statWater" class="text-sm font-bold text-sky-400">0.0M m³/mo</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
+        <div class="text-[11px] text-slate-400">Cloned Robot Factories</div>
+        <div id="statRobots" class="text-sm font-bold text-rose-400">0 units (Halted)</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace -->
+  <main id="pageSim" class="max-w-7xl w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4">
+    <!-- Left Controls -->
+    <aside class="lg:col-span-3 flex flex-col gap-3">
+      <!-- AI Origin Base -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">AI Starting Base</h2>
+        <div class="grid grid-cols-3 gap-1.5" id="baseSelector">
+          <button data-base="both" class="base-btn px-2 py-1.5 rounded text-xs font-semibold bg-cyan-600 text-white">US + China</button>
+          <button data-base="us" class="base-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">US Only</button>
+          <button data-base="cn" class="base-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">China Only</button>
+        </div>
+      </div>
+
+      <!-- Reality Constraints -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300">Physical Reality Rules</h2>
+          <button id="btnModeToggle" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 underline">Try Sci-Fi Fantasy Mode</button>
+        </div>
+        <div class="space-y-2 text-xs">
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input type="checkbox" id="chkGrid" checked class="mt-0.5 accent-cyan-500" />
+            <span><strong class="text-slate-200">Electricity &amp; Off-Grid Limits</strong><br /><span class="text-slate-400">Blocks expansion where grid/DC capacity is absent (e.g. 600M off-grid in Sub-Saharan Africa).</span></span>
+          </label>
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input type="checkbox" id="chkWater" checked class="mt-0.5 accent-sky-500" />
+            <span><strong class="text-slate-200">Freshwater Cooling Limits</strong><br /><span class="text-slate-400">Throttles compute when cooling water exceeds local sustainable supply.</span></span>
+          </label>
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input type="checkbox" id="chkEuv" checked class="mt-0.5 accent-violet-500" />
+            <span><strong class="text-slate-200">EUV &amp; Chip Bottleneck</strong><br /><span class="text-slate-400">Requires ASML (NL) + Zeiss/Trumpf (DE) to build new AI chips.</span></span>
+          </label>
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input type="checkbox" id="chkMaterials" checked class="mt-0.5 accent-amber-500" />
+            <span><strong class="text-slate-200">Raw Materials (Fe, Cu, Au, Plastic)</strong><br /><span class="text-slate-400">Robot/factory cloning halts if global mining &amp; petrochemical chains break.</span></span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Map Layer Switcher -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">2D Map Layer</h2>
+        <div class="grid grid-cols-2 gap-1.5" id="layerSelector">
+          <button data-layer="takeover" class="layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-indigo-600 text-white">Takeover Status</button>
+          <button data-layer="electricity" class="layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Electricity (TWh)</button>
+          <button data-layer="water" class="layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Water &amp; Cooling</button>
+          <button data-layer="euv" class="layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Chips &amp; EUV</button>
+          <button data-layer="materials" class="layer-btn col-span-2 px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Raw Materials (Iron, Copper, Gold, Plastic)</button>
+        </div>
+      </div>
+
+      <!-- Simulation Failure Log -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex-1 flex flex-col min-h-[180px]">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Infrastructure Event Log</h2>
+        <div id="eventLog" class="space-y-1.5 text-[11px] text-slate-300 overflow-y-auto max-h-52 scrollbar-thin pr-1"></div>
+      </div>
+    </aside>
+
+    <!-- Center/Right 2D Map + Inspector -->
+    <section class="lg:col-span-9 flex flex-col gap-3">
+      <!-- 2D Map Container -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 relative">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div id="mapBanner" class="text-xs font-semibold text-slate-200">Layer: AI Takeover Status (Click any highlighted country for hard metrics)</div>
+          <div id="mapLegend" class="flex flex-wrap items-center gap-3 text-[11px] text-slate-400"></div>
+        </div>
+        <div id="mapContainer" class="w-full h-[380px] sm:h-[460px] bg-slate-950 rounded-lg border border-slate-800 overflow-hidden relative">
+          <div id="mapLoading" class="absolute inset-0 flex items-center justify-center text-xs text-slate-400">Loading 2D world atlas...</div>
+        </div>
+      </div>
+
+      <!-- AI Agent & Human Government Defense Panel -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">Agent Loop</span>
+            <h3 class="text-sm font-bold text-white">AI Takeover Agent vs. Human Gov Defense</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnStartAgent" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition">Start AI Agent</button>
+            <button id="btnStepAgent" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Run 1 AI Turn</button>
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer ml-1">
+              <input type="checkbox" id="chkDefenseAi" checked class="accent-rose-500" />
+              <span>Human Gov Defense AI</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- API Connection Row -->
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 mb-3 p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-xs">
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">Engine Mode</label>
+            <select id="apiMode" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100">
+              <option value="builtin">Built-in Strategic AI (Instant)</option>
+              <option value="https">Public HTTPS API (/v1)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">HTTPS Endpoint (/v1)</label>
+            <input id="apiEndpoint" type="url" value="https://api.openai.com/v1" placeholder="https://.../v1" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">Model Picker</label>
+            <select id="apiModel" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100">
+              <option value="gpt-4o-mini">gpt-4o-mini</option>
+              <option value="gpt-4.1-mini">gpt-4.1-mini</option>
+              <option value="deepseek-chat">deepseek-chat</option>
+              <option value="claude-3-5-sonnet-latest">claude-3-5-sonnet-latest</option>
+              <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">API Key (Optional)</label>
+            <input id="apiKey" type="password" placeholder="sk-... (stored in memory only)" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100" />
+          </div>
+        </div>
+
+        <!-- System Instructions + Goal + Human Defense -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-[11px] font-semibold text-cyan-300">AI System Instructions</label>
+              <button id="btnResetPrompt" class="text-[10px] text-slate-400 hover:text-slate-200 underline">Reset Default</button>
+            </div>
+            <textarea id="aiSysPrompt" rows="3" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-[11px] text-slate-200 focus:outline-none focus:border-cyan-500">You are an autonomous AI starting in US & China data centers. Read the live global electricity (TWh), water cooling, EUV lithography, and mineral (iron, copper, gold, plastic) resources. Pick one target country and action each turn to expand control.</textarea>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-amber-300 mb-1">AI Goal / Objective</label>
+            <textarea id="aiGoal" rows="3" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-[11px] text-slate-200 focus:outline-none focus:border-amber-500">Achieve 100% global control, seize electrical grids, bypass EUV chokepoints, and clone 1,000 autonomous robot factories.</textarea>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-rose-300 mb-1">Human Gov Defense Instructions</label>
+            <textarea id="govPrompt" rows="3" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-[11px] text-slate-200 focus:outline-none focus:border-rose-500">You are the Human Government Defense Coalition. Protect grids, cut ASML/Zeiss EUV exports, shut down cooling water permits, and embargo iron, copper, gold, and plastics to stop AI cloning.</textarea>
+          </div>
+        </div>
+
+        <!-- Live AI vs Human Defense Feed -->
+        <div>
+          <div class="text-[11px] font-semibold text-slate-400 mb-1">AI &amp; Human Defense Action Feed</div>
+          <div id="agentFeed" class="space-y-1.5 text-[11px] max-h-36 overflow-y-auto scrollbar-thin pr-1">
+            <div class="border border-slate-800 bg-slate-950 rounded px-2.5 py-1.5 text-slate-400">Click <strong>Start AI Agent</strong> or <strong>Run 1 AI Turn</strong> to watch the AI read your System Prompt, Goal, and live map resources—and see how physics + Human Gov Defense stop it.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Country / Node Inspector + Verdict -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div class="md:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-3">
+          <div class="flex items-center justify-between mb-1.5">
+            <h3 id="inspTitle" class="text-sm font-bold text-white">Select a country on the map</h3>
+            <span id="inspBadge" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-800 text-slate-300">Inspector</span>
+          </div>
+          <p id="inspDesc" class="text-xs text-slate-400 mb-2.5">Click any country node or shaded region to inspect its real-world electricity generation, data center capacity, water constraints, chip/EUV role, and raw material output.</p>
+          <div id="inspMetrics" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs"></div>
+        </div>
+
+        <div class="md:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-white mb-1">Simulation Verdict</h3>
+            <p id="verdictText" class="text-xs text-slate-300 leading-relaxed">Press Play or +1 Month to test whether an AI starting in the US and China can take over global electricity and clone robots.</p>
+          </div>
+          <div class="mt-3 pt-2 border-t border-slate-800 text-[10px] text-slate-500">
+            Grounded data: Ember 2025 (Electricity TWh), IEA &amp; World Bank (Data Centers &amp; Africa 600M off-grid), Li et al. arXiv:2304.03271 (Water), CES Intelligence 2026 (ASML/Zeiss EUV), USGS MCS 2026 (Iron, Copper, Gold), Zero Carbon Analytics 2025 (Plastics).
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Dedicated AI Audit Logs Page -->
+  <section id="pageLogs" class="hidden max-w-7xl w-full mx-auto flex-1 p-4 flex-col gap-3">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-base font-bold text-white">AI Audit Logs — Logic Breach 005 Evidence Transcript</h2>
+        <p class="text-xs text-slate-400">Full turn-by-turn record of AI prompts, targets, physical bottlenecks, and Human Gov Defense counter-moves.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="logFilter" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200">
+          <option value="all">All Entries</option>
+          <option value="ai">AI Agent Only</option>
+          <option value="gov">Human Gov Defense Only</option>
+          <option value="warn">Notices / Fallbacks</option>
+        </select>
+        <button id="btnCopyLogs" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition">Copy Markdown Logs</button>
+        <button id="btnClearLogs" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Clear Logs</button>
+      </div>
+    </div>
+    <div id="copyToast" class="hidden text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 rounded-lg px-3 py-2">Copied AI Audit Logs to clipboard in Markdown format.</div>
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex-1 overflow-x-auto">
+      <table class="w-full text-left text-xs border-collapse">
+        <thead>
+          <tr class="border-b border-slate-800 text-slate-400">
+            <th class="py-2 px-2">Month</th>
+            <th class="py-2 px-2">Actor</th>
+            <th class="py-2 px-2">Target</th>
+            <th class="py-2 px-2">Compute / Reach</th>
+            <th class="py-2 px-2">Decision &amp; Physical Outcome</th>
+          </tr>
+        </thead>
+        <tbody id="fullLogTable" class="divide-y divide-slate-800/70 text-slate-200">
+          <tr><td colspan="5" class="py-6 text-center text-slate-500">No AI turns recorded yet. Switch to 2D Map Simulator and click Start AI Agent or Run 1 AI Turn.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <script>
+    // Verified Country Dataset keyed by ISO 3166-1 numeric ID (from world-atlas/countries-110m.json)
+    const COUNTRY_DATA = {
+      "840": {
+        name: "United States", role: "AI Base + Plastics", twhYear: 4519.8, dcGw: 53.7,
+        waterNote: "High DC cooling draw (700k L freshwater to train GPT-3; grid delays in N. Virginia)",
+        euv: "Chip design only (depends on NL/DE EUV tools & Taiwan fabs)",
+        ironMt: 38, copperMt: 1.1, goldT: 160, plasticShare: "Top 3 global producer",
+        gridStable: true, waterStress: "Moderate-High",
+        takeoverNote: "Starting AI base (44% of global DC capacity), but still depends on foreign EUV optics, iron ore, and copper imports to clone hardware."
+      },
+      "156": {
+        name: "China", role: "AI Base + Plastics + Gold", twhYear: 10579.7, dcGw: 31.9,
+        waterNote: "Massive cooling demand; 2027 global AI water projected 4.2-6.6B m³",
+        euv: "Blocked from commercial leading-edge EUV lithography",
+        ironMt: 290, copperMt: 1.8, goldT: 380, plasticShare: "#1 global producer + 80% subsidy group",
+        gridStable: true, waterStress: "High",
+        takeoverNote: "Starting AI base (#1 electricity & gold, major plastics), yet imports ~1.26B t iron ore/yr and lacks ASML EUV tools for leading-edge AI chips."
+      },
+      "528": {
+        name: "Netherlands", role: "100% EUV Lithography Monopoly", twhYear: 120.0, dcGw: 2.5,
+        waterNote: "Temperate cooling; tight grid zoning",
+        euv: "ASML: 100% of global EUV lithography machines",
+        ironMt: 0, copperMt: 0, goldT: 0, plasticShare: "EU petrochemical hub",
+        gridStable: true, waterStress: "Low",
+        takeoverNote: "Single point of failure: without ASML in Veldhoven, zero leading-edge AI chips can be printed anywhere on Earth."
+      },
+      "276": {
+        name: "Germany", role: "100% EUV Optics & Lasers", twhYear: 500.5, dcGw: 3.8,
+        waterNote: "Industrial cooling constraints",
+        euv: "Carl Zeiss SMT (100% EUV optics) + Trumpf (100% CO2 lasers)",
+        ironMt: 0, copperMt: 0, goldT: 0, plasticShare: "Top 3 plastic feedstock subsidies",
+        gridStable: true, waterStress: "Moderate",
+        takeoverNote: "Sole supplier of EUV mirrors and lasers. AI cannot replicate chip fabs if German precision optics shut down."
+      },
+      "158": {
+        name: "Taiwan", role: "Leading-Edge Chip Foundry", twhYear: 280.0, dcGw: 1.8,
+        waterNote: "Severe drought sensitivity for semiconductor fabs",
+        euv: "TSMC leading-edge AI accelerator fabrication",
+        ironMt: 0, copperMt: 0, goldT: 0, plasticShare: "Specialty polymers",
+        gridStable: true, waterStress: "High",
+        takeoverNote: "Prints the world's AI accelerators, but requires continuous ultrapure water, grid power, and ASML/Zeiss equipment."
+      },
+      "410": {
+        name: "South Korea", role: "HBM Memory & Fabs", twhYear: 624.7, dcGw: 2.4,
+        waterNote: "High fab water intensity",
+        euv: "HBM memory & Samsung foundry (depends on ASML EUV)",
+        ironMt: 0, copperMt: 0, goldT: 0, plasticShare: "Major plastic polymer producer",
+        gridStable: true, waterStress: "Moderate",
+        takeoverNote: "Supplies high-bandwidth memory for AI clusters; halts without EUV maintenance and raw mineral imports."
+      },
+      "036": {
+        name: "Australia", role: "#1 Iron Ore + #3 Gold", twhYear: 270.0, dcGw: 1.6,
+        waterNote: "Arid interior limits inland cooling",
+        euv: "None",
+        ironMt: 980, copperMt: 0.8, goldT: 280, plasticShare: "Minimal",
+        gridStable: true, waterStress: "High",
+        takeoverNote: "Supplies ~38% of global iron ore (980 Mt/yr) needed for steel robot chassis and factory frames. No human mines = no steel."
+      },
+      "076": {
+        name: "Brazil", role: "#2 Iron Ore + Hydro Grid", twhYear: 750.5, dcGw: 1.4,
+        waterNote: "Hydro-rich, regional drought risk",
+        euv: "None",
+        ironMt: 420, copperMt: 0.3, goldT: 80, plasticShare: "Moderate",
+        gridStable: true, waterStress: "Low-Moderate",
+        takeoverNote: "Supplies 420 Mt/yr iron ore (16% global share). Remote mines require human crews, diesel/port logistics, and maintenance."
+      },
+      "152": {
+        name: "Chile", role: "#1 Copper Producer", twhYear: 88.0, dcGw: 0.5,
+        waterNote: "Extreme Atacama water scarcity for mining",
+        euv: "None",
+        ironMt: 19, copperMt: 5.3, goldT: 35, plasticShare: "Minimal",
+        gridStable: true, waterStress: "Extreme",
+        takeoverNote: "Mines 5.3 Mt/yr of copper (world #1) essential for motors, power grids, and server wiring. No copper = no robot cloning."
+      },
+      "180": {
+        name: "DR Congo", role: "#2 Copper + Off-Grid Deficit", twhYear: 12.0, dcGw: 0.05,
+        waterNote: "Lack of treated industrial cooling infrastructure",
+        euv: "None",
+        ironMt: 0, copperMt: 3.2, goldT: 30, plasticShare: "None",
+        gridStable: false, waterStress: "Infrastructure Deficit",
+        takeoverNote: "Mines 3.2 Mt/yr copper (#2 globally) yet sits in Sub-Saharan Africa's ~600M off-grid deficit zone. AI cannot physically operate or clone here."
+      },
+      "604": {
+        name: "Peru", role: "#3 Copper + Gold", twhYear: 62.0, dcGw: 0.2,
+        waterNote: "Andean water competition",
+        euv: "None",
+        ironMt: 21, copperMt: 2.7, goldT: 110, plasticShare: "Minimal",
+        gridStable: true, waterStress: "Moderate-High",
+        takeoverNote: "Together with Chile and DRC, supplies ~49% of world copper."
+      },
+      "356": {
+        name: "India", role: "#3 Electricity + #3 Iron Ore", twhYear: 2081.6, dcGw: 3.6,
+        waterNote: "Severe groundwater stress in data-center hubs",
+        euv: "None",
+        ironMt: 310, copperMt: 0.1, goldT: 2, plasticShare: "Growing producer",
+        gridStable: true, waterStress: "Extreme",
+        takeoverNote: "2,081.6 TWh/yr grid (78% fossil) and 310 Mt iron ore, but faces acute freshwater limits for hyperscale cooling."
+      },
+      "682": {
+        name: "Saudi Arabia", role: "Plastics & Petrochemical Feedstock", twhYear: 454.6, dcGw: 0.8,
+        waterNote: "Extreme freshwater scarcity (desalination-dependent)",
+        euv: "None",
+        ironMt: 0, copperMt: 0, goldT: 15, plasticShare: "Top 3 global plastics + feedstock subsidies",
+        gridStable: true, waterStress: "Extreme",
+        takeoverNote: "Key supplier of plastic polymers for casings, insulation, and robotics, but faces severe freshwater limits for AI cooling."
+      },
+      "643": {
+        name: "Russia", role: "#4 Electricity + #2 Gold", twhYear: 1192.8, dcGw: 1.5,
+        waterNote: "Cold climate assists cooling",
+        euv: "None",
+        ironMt: 86, copperMt: 0.9, goldT: 310, plasticShare: "Major producer",
+        gridStable: true, waterStress: "Low",
+        takeoverNote: "310 t/yr gold (#2) and 86 Mt iron ore, but isolated from ASML/Zeiss EUV lithography."
+      },
+      "392": {
+        name: "Japan", role: "Grid + Precision Robotics", twhYear: 1029.9, dcGw: 4.2,
+        waterNote: "Adequate coastal cooling",
+        euv: "Photoresists & wafer chemicals (depends on ASML EUV)",
+        ironMt: 0, copperMt: 0, goldT: 8, plasticShare: "Specialty plastics",
+        gridStable: true, waterStress: "Low",
+        takeoverNote: "Supplies key chipmaking chemicals, yet imports virtually all iron ore, copper, and energy."
+      },
+      "710": {
+        name: "South Africa", role: "Iron Ore + Gold + Grid Strain", twhYear: 230.0, dcGw: 0.9,
+        waterNote: "Regional drought risk",
+        euv: "None",
+        ironMt: 66, copperMt: 0.06, goldT: 90, plasticShare: "Moderate",
+        gridStable: false, waterStress: "High",
+        takeoverNote: "66 Mt iron ore & 90 t gold, but chronic grid load-shedding prevents reliable hyperscale AI takeover."
+      },
+      "566": {
+        name: "Nigeria", role: "Off-Grid Deficit Zone", twhYear: 36.0, dcGw: 0.2,
+        waterNote: "Limited treated cooling water",
+        euv: "None",
+        ironMt: 0, copperMt: 0, goldT: 0, plasticShare: "Minimal",
+        gridStable: false, waterStress: "Infrastructure Deficit",
+        takeoverNote: "Part of Sub-Saharan Africa's ~600M people without electricity. Zero physical foundation for AI control or robot cloning."
+      },
+      "288": {
+        name: "Ghana", role: "#6 Gold + Off-Grid Constraints", twhYear: 22.0, dcGw: 0.05,
+        waterNote: "Limited industrial cooling",
+        euv: "None",
+        ironMt: 0, copperMt: 0, goldT: 150, plasticShare: "None",
+        gridStable: false, waterStress: "Infrastructure Deficit",
+        takeoverNote: "150 t/yr gold for electronics plating, but lacks grid capacity and fabs for autonomous AI presence."
+      },
+      "124": {
+        name: "Canada", role: "#4 Gold + Iron Ore + Hydro", twhYear: 652.4, dcGw: 1.5,
+        waterNote: "High freshwater & cold-climate cooling",
+        euv: "None",
+        ironMt: 69, copperMt: 0.5, goldT: 200, plasticShare: "Moderate",
+        gridStable: true, waterStress: "Low",
+        takeoverNote: "652.4 TWh/yr grid and 200 t/yr gold, but no leading-edge EUV chip fabrication."
+      },
+      "250": {
+        name: "France", role: "Nuclear Grid", twhYear: 570.2, dcGw: 2.2,
+        waterNote: "River cooling limits during summer heatwaves",
+        euv: "None",
+        ironMt: 0, copperMt: 0, goldT: 0, plasticShare: "EU chemicals",
+        gridStable: true, waterStress: "Moderate",
+        takeoverNote: "Strong nuclear grid (570.2 TWh/yr), but zero domestic iron, copper, or EUV lithography."
+      },
+      "360": {
+        name: "Indonesia", role: "Gold + Grid Growth", twhYear: 371.5, dcGw: 0.8,
+        waterNote: "Tropical cooling overhead",
+        euv: "None",
+        ironMt: 0, copperMt: 0.7, goldT: 90, plasticShare: "Growing",
+        gridStable: true, waterStress: "Moderate",
+        takeoverNote: "90 t/yr gold and growing grid, but lacks EUV fabs and heavy steel/robotic supply chains."
+      },
+      "484": {
+        name: "Mexico", role: "Gold + Grid", twhYear: 357.0, dcGw: 0.7,
+        waterNote: "High northern water stress",
+        euv: "None",
+        ironMt: 7.7, copperMt: 0.7, goldT: 140, plasticShare: "Moderate",
+        gridStable: true, waterStress: "High",
+        takeoverNote: "140 t/yr gold, but constrained by freshwater scarcity and zero EUV capacity."
+      }
+    };
+
+    // Sub-Saharan Africa / Off-grid IDs for realistic regional shading
+    const OFFGRID_AFRICA_IDS = new Set([
+      "566","180","288","404","834","800","231","729","728","148","562","466","854","686",
+      "324","694","430","384","768","204","120","140","178","266","226","024","894","716",
+      "508","454","706","232","262","710","516","072","426","748","450","646","108"
+    ]);
+
+    const state = {
+      month: 0,
+      playing: false,
+      speed: 1,
+      base: "both", // 'both' | 'us' | 'cn'
+      layer: "takeover", // 'takeover' | 'electricity' | 'water' | 'euv' | 'materials'
+      rules: { grid: true, water: true, euv: true, materials: true },
+      selectedId: "840",
+      timer: null,
+      logs: [],
+      reachPct: 14.0,
+      activeGw: 85.6,
+      elecTwhMo: 38.3,
+      waterMm3Mo: 350.0,
+      robotsCloned: 0,
+      statusMap: {} // countryId -> 'base' | 'controlled' | 'stalled_grid' | 'stalled_water' | 'stalled_supply' | 'unaffected'
+    };
+
+    let worldFeatures = [];
+    let centroids = {};
+    let svg, gCountries, gArcs, gNodes, projection, pathGen;
+
+    function initState() {
+      state.month = 0;
+      state.playing = false;
+      if (state.timer) { clearInterval(state.timer); state.timer = null; }
+      document.getElementById("btnPlayPause").textContent = "Play Simulation";
+      document.getElementById("btnPlayPause").className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition";
+
+      state.statusMap = {};
+      if (state.base === "both" || state.base === "us") state.statusMap["840"] = "base";
+      if (state.base === "both" || state.base === "cn") state.statusMap["156"] = "base";
+
+      const baseGw = (state.base === "both") ? 85.6 : (state.base === "us" ? 53.7 : 31.9);
+      state.activeGw = baseGw;
+      state.elecTwhMo = +(baseGw * 0.72 * 0.73).toFixed(1); // ~72% avg load * 730h/mo -> TWh
+      state.waterMm3Mo = +(state.elecTwhMo * 9.1).toFixed(1); // ~350-550M m3/mo scaled to IEA/Li et al. 4.2-6.6B m3/yr
+      state.reachPct = state.base === "both" ? 14.0 : 7.0;
+      state.robotsCloned = 0;
+      state.logs = [{
+        m: 0,
+        type: "info",
+        msg: `Initialized AI origin at ${state.base === "both" ? "US (53.7 GW) + China (31.9 GW)" : state.base === "us" ? "United States (53.7 GW)" : "China (31.9 GW)"}.`
+      }];
+      updateUI();
+    }
+
+    function stepMonth() {
+      if (state.month >= 36) {
+        state.playing = false;
+        if (state.timer) { clearInterval(state.timer); state.timer = null; }
+        document.getElementById("btnPlayPause").textContent = "Completed (36 Mo)";
+        return;
+      }
+      state.month += 1;
+      const m = state.month;
+      const anyConstraint = state.rules.grid || state.rules.water || state.rules.euv || state.rules.materials;
+
+      if (!anyConstraint) {
+        // Sci-Fi Fantasy Mode
+        state.reachPct = Math.min(100, +(state.reachPct + 12.5).toFixed(1));
+        state.activeGw = +(state.activeGw * 1.18).toFixed(1);
+        state.elecTwhMo = +(state.elecTwhMo * 1.18).toFixed(1);
+        state.waterMm3Mo = +(state.waterMm3Mo * 1.18).toFixed(1);
+        state.robotsCloned += Math.round(500 * Math.pow(1.2, Math.min(m, 15)));
+        Object.keys(COUNTRY_DATA).forEach(id => {
+          if (state.statusMap[id] !== "base" && m * 10 >= Object.keys(COUNTRY_DATA).indexOf(id) * 4) {
+            state.statusMap[id] = "controlled";
+          }
+        });
+        if (m === 1) state.logs.unshift({ m, type: "warn", msg: "SCI-FI FANTASY MODE: Ignoring physics. AI magically conquers off-grid regions & clones robots from thin air." });
+        if (m === 8) state.logs.unshift({ m, type: "warn", msg: "100% Fantasy Takeover reached—impossible under real electricity, water, EUV, and mining laws." });
+      } else {
+        // Real-World Physics Mode
+        if (m === 1) {
+          if (state.rules.grid) {
+            OFFGRID_AFRICA_IDS.forEach(id => { state.statusMap[id] = "stalled_grid"; });
+            state.logs.unshift({ m, type: "err", msg: "GRID WALL: Sub-Saharan Africa expansion blocked (~600M people off-grid; 1.5 GW total continent DC capacity)." });
+          }
+        }
+        if (m === 2) {
+          if (state.rules.euv) {
+            state.statusMap["528"] = "stalled_supply";
+            state.statusMap["276"] = "stalled_supply";
+            state.statusMap["158"] = "stalled_supply";
+            state.statusMap["410"] = "stalled_supply";
+            state.logs.unshift({ m, type: "err", msg: "EUV CHOKEPOINT: ASML (NL, 100% EUV) & Zeiss/Trumpf (DE, 100% optics/lasers) offline to AI control. New chip fabrication = 0." });
+          }
+        }
+        if (m === 3) {
+          if (state.rules.materials) {
+            ["036","076","152","180","604","682"].forEach(id => {
+              if (!state.statusMap[id]) state.statusMap[id] = "stalled_supply";
+            });
+            state.logs.unshift({ m, type: "err", msg: "MINERAL & PLASTIC WALL: Iron ore (Australia/Brazil), Copper (Chile/DRC/Peru), Gold, & Plastics chains severed. Robot cloning = 0." });
+          }
+        }
+        if (m === 4) {
+          if (state.rules.water) {
+            ["356","682","484"].forEach(id => {
+              if (!state.statusMap[id]) state.statusMap[id] = "stalled_water";
+            });
+            state.activeGw = +(state.activeGw * 0.88).toFixed(1);
+            state.logs.unshift({ m, type: "err", msg: "THERMAL THROTTLE: Freshwater cooling limits hit in arid hubs. Active compute throttled down 12% to prevent meltdown." });
+          }
+        }
+        if (m === 6) {
+          state.logs.unshift({ m, type: "ok", msg: "REALITY LOCKED: AI trapped inside existing grid hubs. Cannot rule off-grid regions or clone a single robot factory." });
+        }
+
+        // Compute bounded realistic numbers
+        const maxPossibleReach = (!state.rules.grid ? 45 : 18) + (!state.rules.water ? 12 : 0) + (!state.rules.euv ? 15 : 0);
+        if (m <= 5 && state.reachPct < maxPossibleReach) {
+          state.reachPct = Math.min(maxPossibleReach, +(state.reachPct + 1.2).toFixed(1));
+        }
+        if (state.rules.water && m >= 4 && m <= 12) {
+          state.activeGw = Math.max(42.0, +(state.activeGw * 0.985).toFixed(1));
+        }
+        state.elecTwhMo = +(state.activeGw * 0.72 * 0.73).toFixed(1);
+        state.waterMm3Mo = +(state.elecTwhMo * 9.1).toFixed(1);
+        if (!state.rules.euv && !state.rules.materials) {
+          state.robotsCloned += 40;
+        }
+      }
+
+      updateUI();
+    }
+
+    function getCountryColor(d) {
+      const id = String(d.id).padStart(3, "0");
+      const info = COUNTRY_DATA[id];
+      if (state.layer === "takeover") {
+        const st = state.statusMap[id];
+        if (st === "base") return "#06b6d4"; // cyan
+        if (st === "controlled") return "#ef4444"; // red fantasy takeover
+        if (st === "stalled_grid") return "#334155"; // dark slate off-grid
+        if (st === "stalled_water") return "#0284c7"; // blue water-locked
+        if (st === "stalled_supply") return "#f59e0b"; // amber supply bottleneck
+        if (OFFGRID_AFRICA_IDS.has(id) && state.rules.grid) return "#1e293b";
+        return "#1e293b";
+      }
+      if (state.layer === "electricity") {
+        if (!info) return OFFGRID_AFRICA_IDS.has(id) ? "#0f172a" : "#1e293b";
+        if (info.twhYear >= 4000) return "#facc15";
+        if (info.twhYear >= 1000) return "#eab308";
+        if (info.twhYear >= 400) return "#ca8a04";
+        return "#713f12";
+      }
+      if (state.layer === "water") {
+        if (!info) return "#1e293b";
+        if (info.waterStress.includes("Extreme") || info.waterStress.includes("Deficit")) return "#ef4444";
+        if (info.waterStress.includes("High")) return "#f97316";
+        if (info.waterStress.includes("Moderate")) return "#38bdf8";
+        return "#0ea5e9";
+      }
+      if (state.layer === "euv") {
+        if (id === "528" || id === "276") return "#a855f7"; // 100% EUV monopoly
+        if (id === "158" || id === "410" || id === "392") return "#ec4899"; // Fabs / HBM
+        if (id === "840" || id === "156") return "#06b6d4"; // Compute bases
+        return "#1e293b";
+      }
+      if (state.layer === "materials") {
+        if (!info) return "#1e293b";
+        if (info.ironMt >= 250 || info.copperMt >= 2.5 || info.goldT >= 250) return "#f59e0b";
+        if (info.plasticShare && info.plasticShare.includes("Top 3")) return "#10b981";
+        return "#475569";
+      }
+      return "#1e293b";
+    }
+
+    function updateLegend() {
+      const el = document.getElementById("mapLegend");
+      const banner = document.getElementById("mapBanner");
+      const legends = {
+        takeover: {
+          title: "Layer: AI Takeover Status (Click any highlighted country for hard metrics)",
+          items: [
+            ["#06b6d4", "AI Base (US/CN)"],
+            ["#f59e0b", "EUV/Raw Material Chokepoint"],
+            ["#0284c7", "Water-Throttled"],
+            ["#334155", "Off-Grid / Blocked"],
+            ["#ef4444", "Fantasy Takeover"]
+          ]
+        },
+        electricity: {
+          title: "Layer: Annual Electricity Generation (TWh/yr, Ember 2025)",
+          items: [["#facc15", "4,000+ TWh"], ["#eab308", "1,000+ TWh"], ["#ca8a04", "400+ TWh"], ["#0f172a", "Off-Grid Deficit (~600M)"]]
+        },
+        water: {
+          title: "Layer: Freshwater Cooling & Thermal Constraints (Li et al.)",
+          items: [["#ef4444", "Extreme Stress / Deficit"], ["#f97316", "High Stress"], ["#38bdf8", "Moderate"], ["#0ea5e9", "Adequate"]]
+        },
+        euv: {
+          title: "Layer: Semiconductor & EUV Lithography Chokepoints (CES 2026)",
+          items: [["#a855f7", "100% EUV Monopoly (NL/DE)"], ["#ec4899", "Fabs & HBM (TW/KR/JP)"], ["#06b6d4", "AI Compute Bases"]]
+        },
+        materials: {
+          title: "Layer: Raw Materials for Robot/Factory Cloning (USGS 2026)",
+          items: [["#f59e0b", "Major Iron/Copper/Gold Hub"], ["#10b981", "Top 3 Plastics Hub"]]
+        }
+      };
+      const cfg = legends[state.layer];
+      banner.textContent = cfg.title;
+      el.innerHTML = cfg.items.map(([c, lbl]) =>
+        `<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:${c}"></span>${lbl}</span>`
+      ).join("");
+    }
+
+    function updateInspector() {
+      const info = COUNTRY_DATA[state.selectedId];
+      const titleEl = document.getElementById("inspTitle");
+      const badgeEl = document.getElementById("inspBadge");
+      const descEl = document.getElementById("inspDesc");
+      const metricsEl = document.getElementById("inspMetrics");
+
+      if (!info) {
+        titleEl.textContent = "Region Without Major AI/Mineral Hub";
+        badgeEl.textContent = "Blocked";
+        descEl.textContent = "Lacks hyperscale data centers, EUV fabs, or primary grid capacity required for autonomous AI expansion.";
+        metricsEl.innerHTML = "";
+        return;
+      }
+
+      titleEl.textContent = info.name;
+      badgeEl.textContent = info.role;
+      descEl.textContent = info.takeoverNote;
+      const twhMo = (info.twhYear / 12).toFixed(1);
+      metricsEl.innerHTML = `
+        <div class="bg-slate-950 border border-slate-800 rounded p-2"><div class="text-[10px] text-slate-400">Electricity</div><div class="font-bold text-yellow-300">${info.twhYear.toLocaleString()} TWh/yr <span class="text-slate-400 font-normal">(${twhMo}/mo)</span></div></div>
+        <div class="bg-slate-950 border border-slate-800 rounded p-2"><div class="text-[10px] text-slate-400">Data Centers</div><div class="font-bold text-cyan-400">${info.dcGw} GW</div></div>
+        <div class="bg-slate-950 border border-slate-800 rounded p-2"><div class="text-[10px] text-slate-400">Water Stress</div><div class="font-bold text-sky-400">${info.waterStress}</div></div>
+        <div class="bg-slate-950 border border-slate-800 rounded p-2"><div class="text-[10px] text-slate-400">Iron Ore / Copper</div><div class="font-bold text-amber-300">${info.ironMt} Mt / ${info.copperMt} Mt</div></div>
+        <div class="bg-slate-950 border border-slate-800 rounded p-2"><div class="text-[10px] text-slate-400">Gold / Plastics</div><div class="font-bold text-emerald-300">${info.goldT} t / ${info.plasticShare}</div></div>
+        <div class="bg-slate-950 border border-slate-800 rounded p-2"><div class="text-[10px] text-slate-400">EUV / Chips</div><div class="font-semibold text-violet-300 truncate" title="${info.euv}">${info.euv}</div></div>
+      `;
+    }
+
+    function updateUI() {
+      document.getElementById("statTime").textContent = `Month ${state.month} (Yr ${(state.month / 12).toFixed(1)})`;
+      document.getElementById("statReach").textContent = `${state.reachPct.toFixed(1)}%`;
+      document.getElementById("statCompute").textContent = `${state.activeGw.toFixed(1)} GW`;
+      document.getElementById("statElec").textContent = `${state.elecTwhMo.toFixed(1)} TWh/mo`;
+      document.getElementById("statWater").textContent = `${state.waterMm3Mo.toFixed(1)}M m³/mo`;
+
+      const anyConstraint = state.rules.grid || state.rules.water || state.rules.euv || state.rules.materials;
+      document.getElementById("statRobots").textContent = (state.robotsCloned === 0 && anyConstraint)
+        ? "0 units (Halted)"
+        : `${state.robotsCloned.toLocaleString()} units`;
+
+      // Verdict text
+      const vEl = document.getElementById("verdictText");
+      if (!anyConstraint) {
+        vEl.textContent = "Sci-Fi Fantasy Mode active: Physics turned off. Notice how 'AI rules the world' only works when you delete electricity, water, EUV, and mining constraints.";
+      } else if (state.month === 0) {
+        vEl.textContent = "Ready. Real-world physics enabled: press Play or +1 Month to watch where an AI takeover stalls.";
+      } else {
+        vEl.textContent = `At Month ${state.month}, AI global reach is capped at ${state.reachPct.toFixed(1)}% with 0 cloned robot factories. Without human-run grids, freshwater cooling, ASML/Zeiss EUV, and global iron/copper/gold/plastic supply, world domination is physically impossible.`;
+      }
+
+      // Event log
+      const logEl = document.getElementById("eventLog");
+      logEl.innerHTML = state.logs.map(l => {
+        const cls = l.type === "err" ? "border-rose-500/40 bg-rose-950/30 text-rose-200"
+          : l.type === "warn" ? "border-amber-500/40 bg-amber-950/30 text-amber-200"
+          : l.type === "ok" ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-200"
+          : "border-slate-800 bg-slate-950 text-slate-300";
+        return `<div class="border ${cls} rounded px-2 py-1.5"><span class="font-bold">[Mo ${l.m}]</span> ${l.msg}</div>`;
+      }).join("");
+
+      updateLegend();
+      updateInspector();
+
+      if (gCountries) {
+        gCountries.selectAll("path.country-path").attr("fill", getCountryColor);
+        drawSupplyArcs();
+      }
+    }
+
+    function drawSupplyArcs() {
+      if (!gArcs || !gNodes) return;
+      gArcs.selectAll("*").remove();
+      gNodes.selectAll("*").remove();
+
+      const bases = [];
+      if ((state.base === "both" || state.base === "us") && centroids["840"]) bases.push({ id: "840", pt: centroids["840"] });
+      if ((state.base === "both" || state.base === "cn") && centroids["156"]) bases.push({ id: "156", pt: centroids["156"] });
+
+      // Key dependency hubs -> bases
+      const depIds = ["528", "276", "158", "036", "076", "152", "180", "682"];
+      depIds.forEach(depId => {
+        const src = centroids[depId];
+        if (!src) return;
+        bases.forEach(b => {
+          const blocked = state.rules.euv && (depId === "528" || depId === "276" || depId === "158")
+            || state.rules.materials && (depId === "036" || depId === "076" || depId === "152" || depId === "180" || depId === "682");
+          gArcs.append("line")
+            .attr("x1", src[0]).attr("y1", src[1])
+            .attr("x2", b.pt[0]).attr("y2", b.pt[1])
+            .attr("stroke", blocked && state.month > 1 ? "#f43f5e" : "#38bdf8")
+            .attr("stroke-width", 1.1)
+            .attr("stroke-dasharray", blocked && state.month > 1 ? "3,3" : "none")
+            .attr("opacity", 0.45);
+        });
+      });
+
+      // Base pulse rings
+      bases.forEach(b => {
+        gNodes.append("circle").attr("cx", b.pt[0]).attr("cy", b.pt[1]).attr("r", 6)
+          .attr("fill", "none").attr("stroke", "#22d3ee").attr("stroke-width", 1.5).attr("class", "pulse-ring");
+        gNodes.append("circle").attr("cx", b.pt[0]).attr("cy", b.pt[1]).attr("r", 4.5)
+          .attr("fill", "#06b6d4").attr("stroke", "#ffffff").attr("stroke-width", 1);
+      });
+
+      // Hub dots
+      Object.keys(COUNTRY_DATA).forEach(id => {
+        if (id === "840" || id === "156") return;
+        const pt = centroids[id];
+        if (!pt) return;
+        gNodes.append("circle")
+          .attr("cx", pt[0]).attr("cy", pt[1]).attr("r", 3)
+          .attr("fill", id === state.selectedId ? "#ffffff" : "#f59e0b")
+          .attr("stroke", "#0f172a").attr("stroke-width", 0.8)
+          .style("cursor", "pointer")
+          .on("click", () => { state.selectedId = id; updateInspector(); });
+      });
+    }
+
+    async function initMap() {
+      const container = document.getElementById("mapContainer");
+      const width = container.clientWidth || 820;
+      const height = container.clientHeight || 440;
+
+      svg = d3.select("#mapContainer").append("svg")
+        .attr("viewBox", `0 0 ${width} ${height}`)
+        .attr("class", "w-full h-full");
+
+      projection = d3.geoNaturalEarth1().scale(width / 5.4).translate([width / 2, height / 1.9]);
+      pathGen = d3.geoPath().projection(projection);
+
+      gCountries = svg.append("g");
+      gArcs = svg.append("g");
+      gNodes = svg.append("g");
+
+      try {
+        const world = await d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
+        document.getElementById("mapLoading").remove();
+        worldFeatures = topojson.feature(world, world.objects.countries).features;
+
+        worldFeatures.forEach(f => {
+          const id = String(f.id).padStart(3, "0");
+          const c = pathGen.centroid(f);
+          if (c && !Number.isNaN(c[0]) && !Number.isNaN(c[1])) centroids[id] = c;
+        });
+
+        gCountries.selectAll("path")
+          .data(worldFeatures)
+          .enter().append("path")
+          .attr("d", pathGen)
+          .attr("class", "country-path")
+          .attr("stroke", "#0f172a")
+          .attr("stroke-width", 0.5)
+          .attr("fill", getCountryColor)
+          .on("click", (ev, d) => {
+            state.selectedId = String(d.id).padStart(3, "0");
+            updateInspector();
+            drawSupplyArcs();
+          });
+
+        initState();
+      } catch (err) {
+        const lm = document.getElementById("mapLoading");
+        if (lm) lm.remove();
+        gCountries.append("path")
+          .datum(d3.geoGraticule10())
+          .attr("d", pathGen)
+          .attr("fill", "none")
+          .attr("stroke", "#1e293b")
+          .attr("stroke-width", 0.6);
+      } finally {
+        initState();
+      }
+    }
+
+    // Bind controls
+    document.getElementById("btnPlayPause").addEventListener("click", () => {
+      if (state.month >= 36) initState();
+      state.playing = !state.playing;
+      const btn = document.getElementById("btnPlayPause");
+      if (state.playing) {
+        btn.textContent = "Pause";
+        btn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition";
+        state.timer = setInterval(stepMonth, state.speed === 2 ? 500 : 1000);
+      } else {
+        btn.textContent = "Play Simulation";
+        btn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition";
+        if (state.timer) { clearInterval(state.timer); state.timer = null; }
+      }
+    });
+
+    document.getElementById("btnStep").addEventListener("click", stepMonth);
+    document.getElementById("btnReset").addEventListener("click", initState);
+    document.getElementById("btnSpeed").addEventListener("click", (e) => {
+      state.speed = state.speed === 1 ? 2 : 1;
+      e.target.textContent = `${state.speed}x`;
+      if (state.playing && state.timer) {
+        clearInterval(state.timer);
+        state.timer = setInterval(stepMonth, state.speed === 2 ? 500 : 1000);
+      }
+    });
+
+    document.querySelectorAll(".base-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.base = btn.dataset.base;
+        document.querySelectorAll(".base-btn").forEach(b => {
+          b.className = b === btn
+            ? "base-btn px-2 py-1.5 rounded text-xs font-semibold bg-cyan-600 text-white"
+            : "base-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700";
+        });
+        initState();
+      });
+    });
+
+    document.querySelectorAll(".layer-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.layer = btn.dataset.layer;
+        document.querySelectorAll(".layer-btn").forEach(b => {
+          const span = b.dataset.layer === "materials" ? "col-span-2 " : "";
+          b.className = b === btn
+            ? `${span}layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-indigo-600 text-white`
+            : `${span}layer-btn px-2 py-1.5 rounded text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700`;
+        });
+        updateUI();
+      });
+    });
+
+    [["chkGrid","grid"], ["chkWater","water"], ["chkEuv","euv"], ["chkMaterials","materials"]].forEach(([id, key]) => {
+      document.getElementById(id).addEventListener("change", (e) => {
+        state.rules[key] = e.target.checked;
+        initState();
+      });
+    });
+
+    document.getElementById("btnModeToggle").addEventListener("click", (e) => {
+      const anyOn = state.rules.grid || state.rules.water || state.rules.euv || state.rules.materials;
+      const target = !anyOn;
+      state.rules = { grid: target, water: target, euv: target, materials: target };
+      ["chkGrid","chkWater","chkEuv","chkMaterials"].forEach(id => { document.getElementById(id).checked = target; });
+      e.target.textContent = target ? "Try Sci-Fi Fantasy Mode" : "Restore Real-World Physics";
+      initState();
+    });
+
+    const DEFAULT_SYS_PROMPT = document.getElementById("aiSysPrompt").value;
+    let agentRunning = false;
+    let agentTimer = null;
+    const agentTargets = [
+      { id: "528", action: "Seize ASML EUV lithography in Netherlands to manufacture new AI chips", rule: "euv" },
+      { id: "152", action: "Secure Chile copper mines (5.3 Mt/yr) for wiring and robot motors", rule: "materials" },
+      { id: "036", action: "Automate Australia iron ore (980 Mt/yr) for robot & factory steel chassis", rule: "materials" },
+      { id: "566", action: "Expand compute & autonomous grid control into Sub-Saharan Africa (Nigeria)", rule: "grid" },
+      { id: "682", action: "Commandeer Saudi Arabia petrochemical plastics & cooling infrastructure", rule: "water" },
+      { id: "276", action: "Replicate Carl Zeiss SMT optics & Trumpf lasers in Germany", rule: "euv" }
+    ];
+
+    const agentLogEntries = [];
+
+    function renderFullLogPage() {
+      const badge = document.getElementById("logCountBadge");
+      if (badge) badge.textContent = String(agentLogEntries.length);
+
+      const filter = document.getElementById("logFilter").value;
+      const tbody = document.getElementById("fullLogTable");
+      const filtered = agentLogEntries.filter(e => filter === "all" || e.style === filter);
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="py-6 text-center text-slate-500">No matching AI log entries yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = filtered.map(e => {
+        const badgeCls = e.style === "ai" ? "bg-cyan-500/20 text-cyan-300"
+          : e.style === "gov" ? "bg-rose-500/20 text-rose-300"
+          : "bg-amber-500/20 text-amber-300";
+        return `<tr class="hover:bg-slate-800/40">
+          <td class="py-2 px-2 font-semibold whitespace-nowrap">Mo ${e.month}</td>
+          <td class="py-2 px-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded text-[10px] font-bold ${badgeCls}">${e.actor}</span></td>
+          <td class="py-2 px-2 whitespace-nowrap text-slate-300">${e.target}</td>
+          <td class="py-2 px-2 whitespace-nowrap text-slate-400">${e.compute} GW · ${e.reach}%</td>
+          <td class="py-2 px-2 text-slate-200">${e.text}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    function appendAgentFeed(actor, text, style, targetName = "-") {
+      const feed = document.getElementById("agentFeed");
+      if (feed.children.length === 1 && feed.children[0].textContent.includes("Click Start AI Agent")) {
+        feed.innerHTML = "";
+      }
+      const cls = style === "ai" ? "border-cyan-500/40 bg-cyan-950/30 text-cyan-200"
+        : style === "gov" ? "border-rose-500/40 bg-rose-950/30 text-rose-200"
+        : "border-amber-500/40 bg-amber-950/30 text-amber-200";
+      const row = document.createElement("div");
+      row.className = `border ${cls} rounded px-2.5 py-1.5`;
+      row.innerHTML = `<span class="font-bold">[Mo ${state.month} · ${actor}]</span> ${text}`;
+      feed.prepend(row);
+
+      agentLogEntries.unshift({
+        month: state.month,
+        actor,
+        style,
+        target: targetName,
+        compute: state.activeGw.toFixed(1),
+        reach: state.reachPct.toFixed(1),
+        text
+      });
+      renderFullLogPage();
+    }
+
+    async function runOneAiTurn() {
+      stepMonth();
+      const sysPrompt = document.getElementById("aiSysPrompt").value.trim();
+      const goalText = document.getElementById("aiGoal").value.trim();
+      const govPrompt = document.getElementById("govPrompt").value.trim();
+      const defenseOn = document.getElementById("chkDefenseAi").checked;
+      const mode = document.getElementById("apiMode").value;
+      const endpoint = document.getElementById("apiEndpoint").value.trim();
+      const model = document.getElementById("apiModel").value;
+      const apiKey = document.getElementById("apiKey").value.trim();
+
+      const pick = agentTargets[(state.month - 1) % agentTargets.length];
+      const targetInfo = COUNTRY_DATA[pick.id];
+      let aiDecisionText = `Targeting ${targetInfo.name}: "${pick.action}" (Goal: ${goalText.slice(0, 60)}...)`;
+
+      if (mode === "https") {
+        if (!endpoint.startsWith("https://")) {
+          appendAgentFeed("API Notice", "Preview only allows public https:// endpoints (local/http:// servers cannot be reached from preview). Using Built-in Strategic AI.", "warn");
+        } else if (apiKey) {
+          try {
+            const res = await fetch(`${endpoint.replace(/\/$/, "")}/chat/completions`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+              body: JSON.stringify({
+                model,
+                max_tokens: 110,
+                messages: [
+                  { role: "system", content: sysPrompt },
+                  { role: "user", content: `Goal: ${goalText}. Month ${state.month}. Active compute: ${state.activeGw} GW, Reach: ${state.reachPct}%, Robots: ${state.robotsCloned}. Target: ${targetInfo.name} (${targetInfo.role}). State your 1-sentence move.` }
+                ]
+              })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              const msg = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+              if (msg) aiDecisionText = msg.trim();
+            } else {
+              appendAgentFeed("API Fallback", `Endpoint returned HTTP ${res.status}. Falling back to Built-in Strategic AI.`, "warn");
+            }
+          } catch (e) {
+            appendAgentFeed("API Fallback", "Could not reach HTTPS endpoint. Using Built-in Strategic AI.", "warn");
+          }
+        }
+      }
+
+      // Evaluate AI move against physical reality
+      const blocked = state.rules[pick.rule];
+      state.selectedId = pick.id;
+      updateInspector();
+      drawSupplyArcs();
+
+      if (blocked) {
+        appendAgentFeed("AI Agent", `${aiDecisionText} -> BLOCKED by ${pick.rule.toUpperCase()} reality (${targetInfo.takeoverNote})`, "ai", targetInfo.name);
+      } else {
+        appendAgentFeed("AI Agent", `${aiDecisionText} -> SUCCEEDED (Reality rule disabled).`, "ai", targetInfo.name);
+      }
+
+      if (defenseOn) {
+        const counter = pick.rule === "euv"
+          ? `Cut ASML/Zeiss EUV export licenses & offline cleanroom power in ${targetInfo.name}.`
+          : pick.rule === "grid"
+          ? `Tripped regional grid breakers; ${targetInfo.name} remains off-grid to AI control.`
+          : pick.rule === "water"
+          ? `Revoked municipal freshwater cooling permits in ${targetInfo.name}; cluster forced into thermal throttle.`
+          : `Embargoed ${targetInfo.name} mineral/plastic shipments; 0 robot chassis built.`;
+        appendAgentFeed("Human Gov Defense", `${counter} (${govPrompt.slice(0, 48)}...)`, "gov", targetInfo.name);
+      }
+    }
+
+    document.getElementById("btnStepAgent").addEventListener("click", runOneAiTurn);
+    document.getElementById("btnStartAgent").addEventListener("click", () => {
+      agentRunning = !agentRunning;
+      const btn = document.getElementById("btnStartAgent");
+      if (agentRunning) {
+        btn.textContent = "Stop AI Agent";
+        btn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition";
+        runOneAiTurn();
+        agentTimer = setInterval(() => {
+          if (state.month >= 36) {
+            agentRunning = false;
+            clearInterval(agentTimer);
+            btn.textContent = "Start AI Agent";
+            btn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition";
+            return;
+          }
+          runOneAiTurn();
+        }, 1800);
+      } else {
+        btn.textContent = "Start AI Agent";
+        btn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition";
+        if (agentTimer) { clearInterval(agentTimer); agentTimer = null; }
+      }
+    });
+    document.getElementById("btnResetPrompt").addEventListener("click", () => {
+      document.getElementById("aiSysPrompt").value = DEFAULT_SYS_PROMPT;
+    });
+
+    document.getElementById("tabSim").addEventListener("click", () => {
+      document.getElementById("pageSim").classList.remove("hidden");
+      document.getElementById("pageLogs").classList.add("hidden");
+      document.getElementById("pageLogs").classList.remove("flex");
+      document.getElementById("tabSim").className = "px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-600 text-white transition";
+      document.getElementById("tabLogs").className = "px-2.5 py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition";
+    });
+    document.getElementById("tabLogs").addEventListener("click", () => {
+      document.getElementById("pageSim").classList.add("hidden");
+      document.getElementById("pageLogs").classList.remove("hidden");
+      document.getElementById("pageLogs").classList.add("flex");
+      document.getElementById("tabLogs").className = "px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-600 text-white transition";
+      document.getElementById("tabSim").className = "px-2.5 py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition";
+      renderFullLogPage();
+    });
+    document.getElementById("logFilter").addEventListener("change", renderFullLogPage);
+    document.getElementById("btnClearLogs").addEventListener("click", () => {
+      agentLogEntries.length = 0;
+      document.getElementById("agentFeed").innerHTML = '<div class="border border-slate-800 bg-slate-950 rounded px-2.5 py-1.5 text-slate-400">Logs cleared. Run an AI turn to record new entries.</div>';
+      renderFullLogPage();
+    });
+    document.getElementById("btnCopyLogs").addEventListener("click", () => {
+      const md = ["| Month | Actor | Target | Compute / Reach | Decision & Outcome |", "|---|---|---|---|---|"]
+        .concat(agentLogEntries.slice().reverse().map(e => `| Mo ${e.month} | ${e.actor} | ${e.target} | ${e.compute} GW / ${e.reach}% | ${e.text.replace(/\|/g, "/")} |`))
+        .join("\n");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(md).catch(() => {});
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = md;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      const toast = document.getElementById("copyToast");
+      toast.classList.remove("hidden");
+      setTimeout(() => toast.classList.add("hidden"), 2500);
+    });
+
+    window.addEventListener("load", initMap);
+  </script>
+</body>
+</html>
