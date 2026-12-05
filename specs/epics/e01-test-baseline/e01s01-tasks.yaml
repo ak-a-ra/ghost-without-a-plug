@@ -1,14 +1,14 @@
 story_id: e01s01
 title: Server/API unit tests
 spec: e01s01-server-api-tests.md
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1
     description: "Add vitest + supertest + @vitest/coverage-v8 devDeps; npm test script; coverage config; verify android-arm64 install on Termux."
     verify: "npm test 2>&1 | tail -3 && npm ls vitest supertest @vitest/coverage-v8"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Test Infrastructure"]
@@ -16,7 +16,7 @@ tasks:
     description: "problemDetails.test.ts — RFC 9457 shape, invalidParams passthrough."
     verify: "npm test -- src/server/problemDetails.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["unit", "Server API"]
@@ -24,7 +24,7 @@ tasks:
     description: "authMiddleware.test.ts — key mint/list/revoke, valid Bearer accepted, 401 ProblemDetails on missing/invalid."
     verify: "npm test -- src/server/authMiddleware.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit", "Auth", "Security Review"]
@@ -32,7 +32,7 @@ tasks:
     description: "rateLimiter.test.ts — per-key limits, 429 ProblemDetails on exceed."
     verify: "npm test -- src/server/rateLimiter.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit", "Rate Limiting"]
@@ -40,7 +40,7 @@ tasks:
     description: "sessionStore.test.ts — full session lifecycle, unknown-session 404, engine-contract transitions."
     verify: "npm test -- src/server/sessionStore.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit", "Server API"]
@@ -48,7 +48,7 @@ tasks:
     description: "v1Router.test.ts (supertest) — public routes, 401 gating, session CRUD happy path."
     verify: "npm test -- src/server/v1Router.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration", "Server API", "Security Review"]
@@ -56,7 +56,7 @@ tasks:
     description: "Full preflight green with new suite."
     verify: "npm run lint && npm test && npm run build"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Preflight"]
