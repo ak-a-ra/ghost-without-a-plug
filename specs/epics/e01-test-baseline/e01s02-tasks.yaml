@@ -1,14 +1,14 @@
 story_id: e01s02
 title: AI service tests with mocked SDKs
 spec: e01s02-ai-service-tests.md
-status: failing
+status: passing
 bcps: 8
 tasks:
   - id: 1
     description: "geminiService.test.ts with mocked @google/genai — characterization of ReAct dispatch, parsing, error propagation as they exist today."
     verify: "npm test -- src/server/geminiService.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["unit", "AI Service", "External Integration"]
@@ -16,7 +16,7 @@ tasks:
     description: "openaiService.test.ts with mocked OpenAI SDK — ReAct dispatch, defense endpoint, parsing, error propagation."
     verify: "npm test -- src/server/openaiService.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["unit", "AI Service", "External Integration"]
@@ -24,7 +24,7 @@ tasks:
     description: "Pin OpenAI 90s AbortController timeout with never-resolving mock + fake timers; reference semantics for e02 Gemini port."
     verify: "npm test -- src/server/openaiService.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["unit", "AI Service", "Resilience"]
@@ -32,7 +32,7 @@ tasks:
     description: "Malformed-response tests both services (missing fields, invalid JSON, truncated) — parsing contract for e02 retry."
     verify: "npm test -- src/server"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["unit", "AI Service"]
@@ -40,7 +40,7 @@ tasks:
     description: "Preflight green."
     verify: "npm run lint && npm test && npm run build"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Preflight"]
