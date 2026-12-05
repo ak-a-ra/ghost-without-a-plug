@@ -9,12 +9,12 @@ session:
 
 vcs:
   kind: git
-  branch: feat/bigpowers-setup
+  branch: main
 
 workflow_mode: solo-git
 
 blockers: []
 
 handoff:
-  next_skill: release-branch
-  note: "BLK-001 fixed (TS 7→5.9.3). Preflight green. Commit 05434d1 on feat/bigpowers-setup. Next: merge this branch to main via release-branch (solo-git: land-branch.sh), then begin Discover phase with scope-work."
+  next_skill: scope-work
+  note: "release-branch complete. feat/bigpowers-setup merged to main as 0ab071a (solo-local). Full preflight green (tsc, tests, build). BLK-001 resolved. Next: begin Discover phase — scope-work to define in/out of scope, then elaborate-spec."
