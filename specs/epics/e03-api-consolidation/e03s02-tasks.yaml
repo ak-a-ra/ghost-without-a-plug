@@ -1,0 +1,39 @@
+story_id: e03s02
+title: Migrate agentClient.ts to /api/v1, remove legacy routes
+spec: e03s02-migrate-client.md
+status: failing
+bcps: 5
+delta: MODIFIED   # client endpoints /api/agent/* -> /api/v1/ai/*; legacy routes removed
+tasks:
+  - id: 1
+    description: "RED: failing client tests — Gemini/OpenAI turn, defense, status calls target /api/v1/ai/* with Bearer header (mock fetch)."
+    verify: "npm test -- src/services/agentClient.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["Client API", "Security Review", "TDD Red"]
+  - id: 2
+    description: "GREEN: repoint all agentClient.ts fetch calls to /api/v1/ai/*; public function signatures unchanged."
+    verify: "npm test -- src/services/agentClient.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["Client API", "TDD Green"]
+  - id: 3
+    description: "Delete /api/agent/* handlers from server.ts; grep-clean repo; docs/comments updated."
+    verify: "! grep -rn 'api/agent' src/ server.ts && npm test"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["Server API", "Cleanup"]
+  - id: 4
+    description: "Preflight green."
+    verify: "npm run lint && npm test && npm run build"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["Preflight"]

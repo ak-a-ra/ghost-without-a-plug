@@ -1,0 +1,39 @@
+story_id: e02s01
+title: Gemini timeout, backoff retry, circuit breaker
+spec: e02s01-gemini-defenses.md
+status: failing
+bcps: 8
+delta: MODIFIED   # Gemini dispatch: bare await -> timeout + backoff retry + breaker
+tasks:
+  - id: 1
+    description: "RED: failing tests — 90s AbortController timeout; exponential backoff retry (bounded); breaker opens after N consecutive failures, 503 ProblemDetails while open, half-open after cooldown."
+    verify: "npm test -- src/server/geminiService.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["Resilience", "AI Service", "TDD Red"]
+  - id: 2
+    description: "GREEN: implement timeout + backoff + breaker in src/server/geminiService.ts; openaiService.ts untouched."
+    verify: "npm test -- src/server/geminiService.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["Resilience", "AI Service", "TDD Green"]
+  - id: 3
+    description: "Guard: e01 characterization + mocked-Gemini integration still pass."
+    verify: "npm test -- src/server"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["Regression Guard"]
+  - id: 4
+    description: "Preflight green."
+    verify: "npm run lint && npm test && npm run build"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["Preflight"]

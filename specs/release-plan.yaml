@@ -1,0 +1,28 @@
+# release-plan.yaml — Logic Breach 005 Production Hardening
+# Sliced by slice-tasks 2026-12-06 from SCOPE_LATEST.yaml (4 in-scope areas).
+# WSJF ordering encodes the tests-first constraint from SCOPE constraints.
+
+release:
+  version: "1.1.0"
+  codename: "Production Hardening"
+  status: planning
+  semantic_release: true
+  bump_hint: minor
+
+epics:
+  - id: e01
+    title: Test Coverage Baseline — All Four Layers
+    wsjf: 9.0
+    capsule_dir: epics/e01-test-baseline
+  - id: e02
+    title: Gemini Defensive Code
+    wsjf: 6.0
+    capsule_dir: epics/e02-gemini-defenses
+  - id: e03
+    title: API Surface Consolidation
+    wsjf: 4.5
+    capsule_dir: epics/e03-api-consolidation
+  - id: e04
+    title: Configuration Cleanup
+    wsjf: 3.0
+    capsule_dir: epics/e04-config-cleanup

@@ -1,0 +1,21 @@
+# e02 — Gemini Defensive Code
+# Closes tech-stack.md debt hotspot #3: no timeout, no retry backoff,
+# no circuit breaker on the Gemini path in src/server/geminiService.ts.
+# Mirrors the OpenAI path's existing 90s AbortController timeout.
+# TDD: failing tests written first (guarding tests exist from e01s02).
+
+id: e02
+title: Gemini Defensive Code
+wsjf: 6.0
+total_bcps: 8
+status: todo
+constraint: |
+  src/sim/ is a frozen contract — only src/server/geminiService.ts and its
+  tests change. The existing OpenAI timeout test (e01s02 task 3) is the
+  behavioral reference. Failing test BEFORE implementation (CONVENTIONS.md).
+stories:
+  - id: e02s01
+    title: Gemini timeout, backoff retry, circuit breaker
+    bcps: 8
+    status: todo
+    tasks: e02s01-tasks.yaml

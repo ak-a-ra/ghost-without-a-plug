@@ -1,0 +1,36 @@
+# e01 — Test Coverage Baseline (all four layers)
+# Sliced 2026-12-06 from SCOPE_LATEST.yaml area "Test coverage baseline".
+# Tests are written BEFORE behavior changes so later epics (e02–e04) are
+# guarded by a green baseline. src/sim/ is a frozen contract — not touched.
+
+id: e01
+title: Test Coverage Baseline — All Four Layers
+wsjf: 9.0
+total_bcps: 21
+status: todo
+constraint: |
+  Tests-first: nothing in e02-e04 may merge before this epic lands.
+  Dependencies must ship android-arm64 support (Termux constraint).
+  Prefer mature maintained libraries (Token Economy rule 2) — vitest,
+  supertest, @testing-library are acceptable additions.
+stories:
+  - id: e01s01
+    title: Server/API unit tests
+    bcps: 5
+    status: todo
+    tasks: e01s01-tasks.yaml
+  - id: e01s02
+    title: AI service tests with mocked SDKs
+    bcps: 8
+    status: todo
+    tasks: e01s02-tasks.yaml
+  - id: e01s03
+    title: React component tests
+    bcps: 5
+    status: todo
+    tasks: e01s03-tasks.yaml
+  - id: e01s04
+    title: Integration test — full turn cycle
+    bcps: 3
+    status: todo
+    tasks: e01s04-tasks.yaml

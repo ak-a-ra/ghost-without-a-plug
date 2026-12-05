@@ -1,0 +1,38 @@
+story_id: e01s04
+title: Integration test — full turn cycle
+spec: e01s04-integration-tests.md
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: "Supertest integration: create session -> action -> tick -> reset through v1Router + sessionStore + engine; state advances correctly."
+    verify: "npm test -- src/server/integration.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["integration", "Server API"]
+  - id: 2
+    description: "Mocked-Gemini integration: client request -> geminiService (mock) -> engine -> response reflects new sim state."
+    verify: "npm test -- src/server/integration.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["integration", "AI Service", "External Integration"]
+  - id: 3
+    description: "Coverage thresholds: overall >= 80%, src/server + src/services >= 95% (SCOPE success criteria)."
+    verify: "npm test -- --coverage"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["Coverage Gate"]
+  - id: 4
+    description: "Preflight green."
+    verify: "npm run lint && npm test && npm run build"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["Preflight"]

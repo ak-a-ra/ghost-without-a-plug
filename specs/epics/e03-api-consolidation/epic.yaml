@@ -1,0 +1,31 @@
+# e03 — API Surface Consolidation
+# Closes tech-stack.md debt hotspots #1 (two parallel API surfaces) and
+# #4 (silent error swallowing in agentClient.ts). Legacy /api/agent/*
+# routes in server.ts are replaced by /api/v1/* equivalents with Bearer
+# auth, per-key rate limiting, and RFC 9457 ProblemDetails.
+
+id: e03
+title: API Surface Consolidation
+wsjf: 4.5
+total_bcps: 13
+status: todo
+constraint: |
+  Sequential dependency: migrate client first, then remove server routes,
+  keeping the app functional at every merge. Failures must become visible
+  ProblemDetails surfaced to the UI (no .catch(() => {}) on AI/session calls).
+stories:
+  - id: e03s01
+    title: v1 routes for AI turn + defense endpoints
+    bcps: 5
+    status: todo
+    tasks: e03s01-tasks.yaml
+  - id: e03s02
+    title: Migrate agentClient.ts to /api/v1, remove legacy routes
+    bcps: 5
+    status: todo
+    tasks: e03s02-tasks.yaml
+  - id: e03s03
+    title: Error visibility — no silent swallowing
+    bcps: 3
+    status: todo
+    tasks: e03s03-tasks.yaml
