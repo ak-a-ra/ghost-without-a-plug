@@ -186,14 +186,15 @@ describe("v1Router — rate limit integration", () => {
     });
     const tinyKey = mint.body.plainTextKey;
 
-    let last;
+    let last: request.Response | undefined;
     for (let i = 0; i < 7; i++) {
       last = await request(app)
         .get("/api/v1/sim/sessions")
         .set("Authorization", `Bearer ${tinyKey}`);
     }
-    expect(last.status).toBe(429);
-    expect(last.body.code).toBe("RATE_LIMIT_EXCEEDED");
-    expect(last.headers["retry-after"]).toBeDefined();
+    expect(last).toBeDefined();
+    expect(last!.status).toBe(429);
+    expect(last!.body.code).toBe("RATE_LIMIT_EXCEEDED");
+    expect(last!.headers["retry-after"]).toBeDefined();
   });
 });
