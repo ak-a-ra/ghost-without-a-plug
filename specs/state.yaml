@@ -16,5 +16,5 @@ workflow_mode: solo-git
 blockers: []
 
 handoff:
-  next_skill: scope-work
-  note: "release-branch complete. feat/bigpowers-setup merged to main as 0ab071a (solo-local). Full preflight green (tsc, tests, build). BLK-001 resolved. Next: begin Discover phase — scope-work to define in/out of scope, then elaborate-spec."
+  next_skill: slice-tasks
+  note: "scope-work complete. Production Hardening scope bounded in specs/product/SCOPE_LATEST.yaml (4 in-scope areas: test baseline, gemini defenses, API consolidation, config cleanup; persistence deferred). Ordering: tests-first. Next: slice-tasks to break scope into vertical-slice stories."
