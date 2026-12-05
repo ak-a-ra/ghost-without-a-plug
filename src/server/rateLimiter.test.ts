@@ -23,7 +23,7 @@ function makeRes() {
       return this;
     },
   };
-  return res as unknown as Response;
+  return res as unknown as MockRes;
 }
 
 function makeReq(opts: { apiKeyId?: string; rateLimit?: number; ip?: string } = {}) {
@@ -39,7 +39,17 @@ function makeReq(opts: { apiKeyId?: string; rateLimit?: number; ip?: string } = 
   } as unknown as Request;
 }
 
-const call = (req: Request, res: Response, next: NextFunction) => rateLimiterMiddleware(req, res, next);
+interface MockRes {
+  headers: Record<string, string>;
+  statusCode: number;
+  body: unknown;
+  setHeader(name: string, value: string): unknown;
+  status(code: number): unknown;
+  json(payload: unknown): unknown;
+}
+
+const call = (req: Request, res: MockRes, next: NextFunction) =>
+  rateLimiterMiddleware(req, res as unknown as Response, next as NextFunction);
 
 describe("rateLimiterMiddleware", () => {
   it("allows the first request under the limit and calls next", () => {

@@ -19,7 +19,7 @@ describe("createProblemDetails", () => {
     expect(body.instance).toBe("/api/v1/sim/sessions/sess_123");
     expect(body.code).toBe("SESSION_NOT_FOUND");
 
-    const ts = new Date(body.timestamp).getTime();
+    const ts = new Date(body.timestamp!).getTime();
     expect(ts).toBeGreaterThanOrEqual(before);
     expect(ts).toBeLessThanOrEqual(Date.now());
   });

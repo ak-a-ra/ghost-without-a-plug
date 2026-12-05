@@ -1,8 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextFunction, Request, Response } from "express";
+// Response used only in cast helper below
 import { keyManager, requireBearerAuth } from "./authMiddleware.ts";
 
-function mockRes() {
+interface MockRes {
+  headers: Record<string, string>;
+  statusCode: number;
+  body: unknown;
+  setHeader(name: string, value: string): void;
+  status(code: number): unknown;
+  json(payload: unknown): unknown;
+}
+
+function mockRes(): MockRes {
   const res = {
     headers: {} as Record<string, string>,
     statusCode: 0,
@@ -19,7 +29,7 @@ function mockRes() {
       return this;
     },
   };
-  return res as unknown as Response;
+  return res as unknown as MockRes;
 }
 
 const req = (authorization?: string) =>
@@ -63,7 +73,7 @@ describe("requireBearerAuth", () => {
 
   it("rejects a missing Authorization header with 401 MISSING_TOKEN ProblemDetails", () => {
     const res = mockRes();
-    requireBearerAuth(req(), res, next);
+    requireBearerAuth(req(), res as unknown as Response, next);
 
     expect(res.statusCode).toBe(401);
     expect(res.headers["Content-Type"]).toBe("application/problem+json");
@@ -73,14 +83,14 @@ describe("requireBearerAuth", () => {
 
   it("rejects a non-Bearer header with 401", () => {
     const res = mockRes();
-    requireBearerAuth(req("Basic dXNlcjpwYXNz"), res, next);
+    requireBearerAuth(req("Basic dXNlcjpwYXNz"), res as unknown as Response, next);
     expect(res.statusCode).toBe(401);
     expect(next).not.toHaveBeenCalled();
   });
 
   it("rejects an unknown key with 403 INVALID_API_KEY ProblemDetails", () => {
     const res = mockRes();
-    requireBearerAuth(req("Bearer lb_live_not_a_real_key"), res, next);
+    requireBearerAuth(req("Bearer lb_live_not_a_real_key"), res as unknown as Response, next);
 
     expect(res.statusCode).toBe(403);
     expect(res.body).toMatchObject({ code: "INVALID_API_KEY", status: 403 });
@@ -91,7 +101,7 @@ describe("requireBearerAuth", () => {
     const res = mockRes();
     const testReq = req(`Bearer ${keyManager.DEFAULT_DEV_KEY}`);
     let called = false;
-    requireBearerAuth(testReq, res, (() => {
+    requireBearerAuth(testReq, res as unknown as Response, (() => {
       called = true;
     }) as NextFunction);
 
@@ -105,7 +115,7 @@ describe("requireBearerAuth", () => {
     const res = mockRes();
     const testReq = req(`Bearer ${rawKey}`);
     let called = false;
-    requireBearerAuth(testReq, res, (() => {
+    requireBearerAuth(testReq, res as unknown as Response, (() => {
       called = true;
     }) as NextFunction);
 
