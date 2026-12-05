@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as d3 from "d3";
 import { feature } from "topojson-client";
-import { ChevronDown, ChevronUp, Play, SlidersHorizontal, Square, StepForward } from "lucide-react";
+import { ChevronDown, ChevronUp, Play, Square, StepForward } from "lucide-react";
 import worldAtlas from "world-atlas/countries-110m.json";
 import { COUNTRY_DATA, OFFGRID_AFRICA_IDS, getRegionMetadata } from "../data/countries.ts";
 import { areConstraintsActive } from "../sim/engine.ts";
@@ -37,6 +37,21 @@ interface CountryFeature {
   geometry: d3.GeoPermissibleObjects;
   properties: Record<string, unknown>;
 }
+
+/* Health-bar sprite geometry: frame and fill are both 300x24 canvases; the
+   fill's solid region is inset 4px, so its alpha mask carves the rounded
+   inner bar out of any background color. Widths grow from x=0 but stay
+   invisible until the mask's solid region begins (~1.34%). */
+const fillMaskStyle: React.CSSProperties = {
+  WebkitMaskImage: "url('/assets/ui/bars/bar-fill.png')",
+  maskImage: "url('/assets/ui/bars/bar-fill.png')",
+  WebkitMaskSize: "100% 100%",
+  maskSize: "100% 100%",
+  WebkitMaskRepeat: "no-repeat",
+  maskRepeat: "no-repeat",
+};
+
+const BAR_FRAME_SRC = "/assets/ui/bars/bar-frame.png";
 
 const LAYER_LEGENDS: Record<MapLayer, { short: string; items: Array<[string, string]> }> = {
   takeover: {
@@ -300,7 +315,8 @@ export const WorldMapStage: React.FC<WorldMapStageProps> = ({
               <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wide whitespace-nowrap ${phaseBadgeClass}`}>
                 {gs.phaseLabel}
               </span>
-              <span className="text-[10px] font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
+              <span className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
+                <img src="/assets/ui/icons/icons/heart.png" alt="" className="h-3.5 w-3.5" />
                 HP {gs.aiHealthPct.toFixed(0)}%
               </span>
             </div>
@@ -315,21 +331,35 @@ export const WorldMapStage: React.FC<WorldMapStageProps> = ({
                   Loss {gs.aiLossPct.toFixed(1)}%
                 </span>
               </div>
-              <div className="h-2 w-full rounded-full bg-rose-500/80 overflow-hidden flex">
+              <div className="relative w-full" style={{ aspectRatio: "300 / 24" }}>
+                <div className="absolute inset-0 bg-rose-500/80" style={fillMaskStyle} />
                 <div
-                  className="h-full bg-gradient-to-r from-cyan-500 to-emerald-500 transition-all duration-300"
-                  style={{ width: `${winSharePct}%` }}
+                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-cyan-500 to-emerald-500 transition-all duration-300"
+                  style={{ width: `calc(1.34% + ${winSharePct} * 0.9733%)`, ...fillMaskStyle }}
                   title={`AI Win ${gs.aiWinPct.toFixed(1)}% vs Loss Pressure ${gs.aiLossPct.toFixed(1)}%`}
+                />
+                <img
+                  src={BAR_FRAME_SRC}
+                  alt=""
+                  className="pointer-events-none absolute inset-0 h-full w-full"
                 />
               </div>
             </div>
 
             {/* AI Core Health Bar */}
-            <div className="h-1 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div className="relative w-full" style={{ aspectRatio: "300 / 24" }}>
               <div
-                className={`h-full transition-all duration-300 ${healthBarClass}`}
-                style={{ width: `${Math.max(0, Math.min(100, gs.aiHealthPct))}%` }}
+                className={`absolute inset-y-0 left-0 transition-all duration-300 ${healthBarClass}`}
+                style={{
+                  width: `calc(1.34% + ${Math.max(0, Math.min(100, gs.aiHealthPct))} * 0.9733%)`,
+                  ...fillMaskStyle,
+                }}
                 title={`AI Core Integrity: ${gs.aiHealthPct.toFixed(1)}%`}
+              />
+              <img
+                src={BAR_FRAME_SRC}
+                alt=""
+                className="pointer-events-none absolute inset-0 h-full w-full"
               />
             </div>
 
@@ -378,7 +408,7 @@ export const WorldMapStage: React.FC<WorldMapStageProps> = ({
               className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-200 py-0.5"
             >
               <span className="inline-flex items-center gap-1.5">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                <img src="/assets/ui/icons/icons/settings.png" alt="" className="h-3.5 w-3.5" />
                 <span>Physical Reality Rules ({activeRuleCount}/4 active)</span>
               </span>
               {rulesOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -480,7 +510,7 @@ export const WorldMapStage: React.FC<WorldMapStageProps> = ({
                 type="button"
                 onClick={onStepTurn}
                 disabled={isRunning || turnInFlight}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 transition whitespace-nowrap"
+                className="btn-sprite inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50 text-slate-100 transition whitespace-nowrap"
               >
                 <StepForward className="w-3 h-3" />
                 <span>{turnInFlight ? "Running" : "1 Turn"}</span>
@@ -489,7 +519,7 @@ export const WorldMapStage: React.FC<WorldMapStageProps> = ({
               <button
                 type="button"
                 onClick={onToggleSpeed}
-                className="px-2 py-1.5 rounded-lg text-[11px] font-mono font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700"
+                className="btn-sprite px-2 py-1.5 text-[11px] font-mono font-semibold text-slate-100"
               >
                 {sim.speed}x
               </button>

@@ -22,6 +22,7 @@ import {
   DEFAULT_SYSTEM_INSTRUCTION,
 } from "./defaultPrompts.ts";
 import { DEFAULT_SESSION_AGENT_CONFIG } from "../server/sessionStore.ts";
+import { REQUEST_TIMEOUT_MS, parseOpenAiResponsePayload } from "../server/openaiService.ts";
 
 test("region catalog exposes all 22 hubs plus all 41 off-grid African countries (59 unique regions)", () => {
   assert.equal(Object.keys(COUNTRY_DATA).length, 22);
@@ -330,4 +331,22 @@ test("Sci-Fi Fantasy Mode drives AI Win % to 100 and triggers won outcome", () =
   assert.equal(sim.gameStatus.phase, "won");
   assert.ok(sim.gameStatus.aiWinPct >= 99.5);
   assert.equal(sim.gameStatus.aiHealthPct, 100);
+});
+
+test("parseOpenAiResponsePayload handles concatenated JSON objects and SSE stream chunks", () => {
+  const concatenated =
+    '{"id":"chat-1","choices":[{"message":{"role":"assistant","content":"{\\"defenseAction\\":\\"cut_euv_exports\\",\\"targetCountryId\\":\\"528\\",\\"reasoning\\":\\"Lock ASML.\\"}"}}]}{"usage":{"total_tokens":42}}';
+  const parsedConcat = parseOpenAiResponsePayload(concatenated);
+  assert.ok(parsedConcat.choices?.[0]?.message?.content?.includes("cut_euv_exports"));
+
+  const ssePayload = [
+    'data: {"id":"1","choices":[{"delta":{"content":"{\\"defenseAction\\":\\"trip_grid_breakers\\","}}]}',
+    'data: {"id":"1","choices":[{"delta":{"content":"\\"targetCountryId\\":\\"566\\",\\"reasoning\\":\\"Trip breakers.\\"}"}}]}',
+    "data: [DONE]",
+  ].join("\n\n");
+  const parsedSse = parseOpenAiResponsePayload(ssePayload);
+  assert.ok(parsedSse.choices?.[0]?.message?.content?.includes("trip_grid_breakers"));
+
+  assert.throws(() => parseOpenAiResponsePayload("<html>502 Bad Gateway</html>"), /malformed non-JSON/i);
+  assert.equal(REQUEST_TIMEOUT_MS, 90_000);
 });

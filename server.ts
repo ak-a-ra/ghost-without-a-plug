@@ -8,6 +8,7 @@ import {
   runGeminiDefenseTurn,
 } from "./src/server/geminiService.ts";
 import {
+  parseOpenAiResponsePayload,
   runOpenAiReActTurn,
   validateOpenAiEndpointUrl,
 } from "./src/server/openaiService.ts";
@@ -159,7 +160,7 @@ app.post("/api/agent/openai", async (req, res) => {
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30000);
+    const timer = setTimeout(() => controller.abort(), 90_000);
 
     try {
       const upstream = await fetch(targetUrl, {
@@ -169,6 +170,7 @@ app.post("/api/agent/openai", async (req, res) => {
         body: JSON.stringify({
           model,
           max_tokens: 1200,
+          stream: false,
           messages: [
             { role: "system", content: typeof systemPrompt === "string" ? systemPrompt : "" },
             { role: "user", content: userPrompt },
@@ -190,7 +192,7 @@ app.post("/api/agent/openai", async (req, res) => {
         });
       }
 
-      const data = JSON.parse(rawText);
+      const data = parseOpenAiResponsePayload(rawText);
       const content = data?.choices?.[0]?.message?.content;
       if (!content || typeof content !== "string") {
         return res.status(502).json({ error: "Upstream endpoint returned empty message content." });
@@ -203,7 +205,7 @@ app.post("/api/agent/openai", async (req, res) => {
     const status = (err as { statusCode?: number })?.statusCode;
     const isAbort = err instanceof Error && err.name === "AbortError";
     const msg = isAbort
-      ? "Custom endpoint request timed out after 30s."
+      ? "Custom endpoint request timed out after 90s."
       : err instanceof Error
         ? err.message
         : "Failed to reach custom OpenAI-compatible endpoint.";

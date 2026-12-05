@@ -62,3 +62,19 @@ body {
 .dark .scrollbar-thin::-webkit-scrollbar-thumb {
   background: #334155;
 }
+
+/* Game sprite buttons: 200x48 PNG normal/hover/pressed share one alpha
+   mask (freeze-list), so states swap background-image only. */
+.btn-sprite {
+  background-image: url("/assets/ui/buttons/button-normal.png");
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+.btn-sprite:hover {
+  background-image: url("/assets/ui/buttons/button-hover.png");
+}
+
+.btn-sprite:active {
+  background-image: url("/assets/ui/buttons/button-pressed.png");
+}

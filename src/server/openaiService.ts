@@ -16,7 +16,7 @@ import type {
 } from "../types/sim.ts";
 
 const MAX_REACT_ROUNDS = 5;
-const REQUEST_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 90_000;
 const OPENAI_MAX_TOKENS = 1200;
 
 export interface OpenAiReActRequest {
@@ -87,25 +87,186 @@ function toOpenAiTools(specs: AgentToolSpec[]) {
   }));
 }
 
+function extractBalancedJsonObjects(raw: string): Array<Record<string, unknown>> {
+  const results: Array<Record<string, unknown>> = [];
+  let inString = false;
+  let escaped = false;
+  let depth = 0;
+  let start = -1;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth -= 1;
+        if (depth === 0 && start !== -1) {
+          const slice = raw.slice(start, i + 1);
+          try {
+            const parsed = JSON.parse(slice) as unknown;
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              results.push(parsed as Record<string, unknown>);
+            }
+          } catch {
+            // Skip malformed candidate block
+          }
+          start = -1;
+        }
+      }
+    }
+  }
+
+  return results;
+}
+
 function tryParseJson(raw: string): Record<string, unknown> | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : trimmed;
   try {
-    return JSON.parse(candidate) as Record<string, unknown>;
+    const direct = JSON.parse(candidate) as unknown;
+    if (direct && typeof direct === "object" && !Array.isArray(direct)) {
+      return direct as Record<string, unknown>;
+    }
   } catch {
-    const start = candidate.indexOf("{");
-    const end = candidate.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      try {
-        return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
-      } catch {
-        return null;
+    // Fall through to balanced extraction
+  }
+  const extracted = extractBalancedJsonObjects(candidate);
+  return extracted.length > 0 ? extracted[0] : null;
+}
+
+export function parseOpenAiResponsePayload(rawText: string): {
+  choices?: Array<{ message?: OpenAiMessage }>;
+  error?: { message?: string };
+} {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    const err = new Error("Upstream endpoint returned an empty response body.");
+    (err as Error & { statusCode?: number }).statusCode = 502;
+    throw err;
+  }
+
+  try {
+    return JSON.parse(trimmed) as {
+      choices?: Array<{ message?: OpenAiMessage }>;
+      error?: { message?: string };
+    };
+  } catch {
+    // Handle SSE chunks (`data: {...}`) or concatenated/NDJSON JSON objects
+  }
+
+  // Handle SSE `data:` stream fallback if upstream ignored `stream: false`
+  if (/^data:\s*/m.test(trimmed)) {
+    let assembledContent = "";
+    const toolCallMap = new Map<
+      number,
+      { id: string; type: string; function: { name: string; arguments: string } }
+    >();
+    let parsedAnyChunk = false;
+
+    for (const line of trimmed.split(/\r?\n/)) {
+      const match = line.match(/^data:\s*(.+)$/);
+      if (!match) continue;
+      const payload = match[1].trim();
+      if (!payload || payload === "[DONE]") continue;
+      const objs = extractBalancedJsonObjects(payload);
+      for (const obj of objs) {
+        parsedAnyChunk = true;
+        const choices = obj.choices as Array<Record<string, unknown>> | undefined;
+        const delta = choices?.[0]?.delta as Record<string, unknown> | undefined;
+        const msg = choices?.[0]?.message as Record<string, unknown> | undefined;
+        if (typeof msg?.content === "string") {
+          assembledContent += msg.content;
+        }
+        if (typeof delta?.content === "string") {
+          assembledContent += delta.content;
+        }
+        const deltaCalls = (delta?.tool_calls ?? msg?.tool_calls) as
+          | Array<Record<string, unknown>>
+          | undefined;
+        if (Array.isArray(deltaCalls)) {
+          for (const tc of deltaCalls) {
+            const idx = typeof tc.index === "number" ? tc.index : 0;
+            const existing = toolCallMap.get(idx) ?? {
+              id: typeof tc.id === "string" ? tc.id : `call_${idx}`,
+              type: "function",
+              function: { name: "", arguments: "" },
+            };
+            if (typeof tc.id === "string" && tc.id) existing.id = tc.id;
+            const fn = tc.function as Record<string, unknown> | undefined;
+            if (typeof fn?.name === "string") existing.function.name += fn.name;
+            if (typeof fn?.arguments === "string") existing.function.arguments += fn.arguments;
+            toolCallMap.set(idx, existing);
+          }
+        }
       }
     }
-    return null;
+
+    if (parsedAnyChunk) {
+      const assembledCalls = [...toolCallMap.values()];
+      return {
+        choices: [
+          {
+            message: {
+              role: "assistant",
+              content: assembledContent || null,
+              ...(assembledCalls.length > 0 ? { tool_calls: assembledCalls } : {}),
+            },
+          },
+        ],
+      };
+    }
   }
+
+  // Handle concatenated JSON objects on one line (e.g. `{...}{...}`) or trailing non-whitespace bytes
+  const objects = extractBalancedJsonObjects(trimmed);
+  if (objects.length > 0) {
+    const withChoices = objects.find(
+      (obj) => Array.isArray(obj.choices) && obj.choices.length > 0
+    );
+    if (withChoices) {
+      return withChoices as {
+        choices?: Array<{ message?: OpenAiMessage }>;
+        error?: { message?: string };
+      };
+    }
+    const withError = objects.find((obj) => obj.error && typeof obj.error === "object");
+    if (withError) {
+      return withError as {
+        choices?: Array<{ message?: OpenAiMessage }>;
+        error?: { message?: string };
+      };
+    }
+    return objects[0] as {
+      choices?: Array<{ message?: OpenAiMessage }>;
+      error?: { message?: string };
+    };
+  }
+
+  const err = new Error(
+    `Upstream endpoint returned malformed non-JSON payload: ${trimmed.slice(0, 140).replace(/\s+/g, " ")}`
+  );
+  (err as Error & { statusCode?: number }).statusCode = 502;
+  throw err;
 }
 
 async function callOpenAiChat(params: {
@@ -128,6 +289,7 @@ async function callOpenAiChat(params: {
     const body: Record<string, unknown> = {
       model: params.model,
       max_tokens: OPENAI_MAX_TOKENS,
+      stream: false,
       messages: params.messages,
     };
     if (params.tools && params.tools.length > 0) {
@@ -159,9 +321,12 @@ async function callOpenAiChat(params: {
       throw err;
     }
 
-    const data = JSON.parse(rawText) as {
-      choices?: Array<{ message?: OpenAiMessage }>;
-    };
+    const data = parseOpenAiResponsePayload(rawText);
+    if (data.error?.message && (!data.choices || data.choices.length === 0)) {
+      const err = new Error(`Upstream endpoint error: ${data.error.message}`);
+      (err as Error & { statusCode?: number }).statusCode = 502;
+      throw err;
+    }
     const msg = data?.choices?.[0]?.message;
     if (!msg) {
       const err = new Error("Upstream endpoint returned empty choice message.");
@@ -171,7 +336,9 @@ async function callOpenAiChat(params: {
     return { message: msg };
   } catch (err: unknown) {
     if (err instanceof Error && err.name === "AbortError") {
-      const timeoutErr = new Error("Custom endpoint request timed out after 30s.");
+      const timeoutErr = new Error(
+        `Custom endpoint request timed out after ${Math.round(REQUEST_TIMEOUT_MS / 1000)}s.`
+      );
       (timeoutErr as Error & { statusCode?: number }).statusCode = 504;
       throw timeoutErr;
     }
@@ -328,11 +495,7 @@ export async function runOpenAiReActTurn(req: OpenAiReActRequest): Promise<{
       const fnName = tc.function?.name ?? "";
       let parsedArgs: Record<string, unknown> = {};
       if (typeof tc.function?.arguments === "string" && tc.function.arguments.trim()) {
-        try {
-          parsedArgs = JSON.parse(tc.function.arguments) as Record<string, unknown>;
-        } catch {
-          parsedArgs = {};
-        }
+        parsedArgs = tryParseJson(tc.function.arguments) ?? {};
       }
 
       const exec = executeSimToolCall(sim, req.role, fnName, parsedArgs);

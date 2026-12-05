@@ -146,19 +146,55 @@ function tryParseJson(raw: string): Record<string, unknown> | null {
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : trimmed;
   try {
-    return JSON.parse(candidate) as Record<string, unknown>;
+    const direct = JSON.parse(candidate) as unknown;
+    if (direct && typeof direct === "object" && !Array.isArray(direct)) {
+      return direct as Record<string, unknown>;
+    }
   } catch {
-    const start = candidate.indexOf("{");
-    const end = candidate.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      try {
-        return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
-      } catch {
-        return null;
+    // Fall through to balanced extraction
+  }
+
+  let inString = false;
+  let escaped = false;
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < candidate.length; i += 1) {
+    const ch = candidate[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth -= 1;
+        if (depth === 0 && start !== -1) {
+          try {
+            const parsed = JSON.parse(candidate.slice(start, i + 1)) as unknown;
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              return parsed as Record<string, unknown>;
+            }
+          } catch {
+            // Keep scanning
+          }
+          start = -1;
+        }
       }
     }
-    return null;
   }
+  return null;
 }
 
 async function runGeminiReActLoop(params: {
@@ -353,8 +389,8 @@ async function runGeminiReActLoop(params: {
     throw new Error("Gemini returned an empty final response.");
   }
 
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  const resolvedId = resolveRegionId(parsed.targetCountryId) ?? "528";
+  const parsed = tryParseJson(raw) ?? {};
+  const resolvedId = resolveRegionId(parsed.targetCountryId ?? raw) ?? "528";
 
   if (params.role === "ai") {
     const rawAction = String(parsed.actionType ?? "seize_grid");

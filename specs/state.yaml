@@ -1,0 +1,20 @@
+# Project State — Logic Breach 005
+# Updated: 2026-12-05 (survey-context)
+
+session:
+  active_flow: none
+  active_epic_id: null
+  active_story_id: null
+  started_at: "2026-12-04T11:00:00Z"
+
+vcs:
+  kind: git
+  branch: feat/bigpowers-setup
+
+workflow_mode: solo-git
+
+blockers: []
+
+handoff:
+  next_skill: release-branch
+  note: "BLK-001 fixed (TS 7→5.9.3). Preflight green. Commit 05434d1 on feat/bigpowers-setup. Next: merge this branch to main via release-branch (solo-git: land-branch.sh), then begin Discover phase with scope-work."
