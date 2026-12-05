@@ -1,0 +1,104 @@
+# SCOPE_LATEST.yaml — Logic Breach 005 Production Hardening
+# Initiative: Production Hardening (user-selected 2026-12-06)
+# Spine position: scope-work (step 1 of 3) — next: slice-tasks, then plan-work
+# Updated: 2026-12-06
+
+feature_name: "Production Hardening"
+
+core_value: >
+  Make the existing Logic Breach 005 simulator production-trustworthy:
+  every layer tested, every external AI call defended by timeout/retry/breaker,
+  one consolidated authenticated API surface, and zero silent failures.
+
+summary: >
+  Logic Breach 005 is a working 2D world-map simulator with a 36-month
+  adversarial AI-vs-Human loop. The engine (src/sim/) is pure, tested logic,
+  but everything around it is unhardened: the Express layer, AI services,
+  and React components have zero test coverage; the Gemini path has no
+  timeout, no retry backoff, and no circuit breaker; two parallel API
+  surfaces (/api/v1/* and /api/agent/*) carry inconsistent auth and error
+  handling; and client code swallows failures silently.
+  This initiative hardens what exists. It adds no simulation features.
+  Work is sequenced tests-first: establish a green baseline across all four
+  test layers, then close the defensive-code gaps, then consolidate the API
+  surfaces behind the mature v1 contract, then clean up configuration debt.
+  A future initiative will add persistence, observability, and deployment.
+
+# HARD GATE: every in_scope item maps to a planned epic (created by slice-tasks)
+in_scope:
+  - area: "Test coverage baseline — all four layers"
+    epic_slug: "eNN-test-baseline"
+    detail: >
+      Server/API tests (authMiddleware, rateLimiter, sessionStore, v1Router,
+      problemDetails), AI service tests (geminiService, openaiService with
+      mocked SDK calls: ReAct dispatch, retry, timeout, parsing), React
+      component tests (WorldMapStage, BottomDock, AgentConfigPanel, and
+      remaining components), and integration tests (full turn cycle:
+      client request -> AI service -> engine evaluation -> state update
+      -> response). Written BEFORE behavior changes so later epics are
+      guarded by a green baseline.
+  - area: "Gemini defensive code"
+    epic_slug: "eNN-gemini-defenses"
+    detail: >
+      Add request timeout (AbortController, matching the OpenAI path's 90s),
+      retry with exponential backoff (replacing the single fixed-delay
+      attempt), and a circuit breaker on the Gemini path in
+      src/server/geminiService.ts. Closes debt hotspot #3 from
+      tech-stack.md. TDD: failing tests first.
+  - area: "API surface consolidation"
+    epic_slug: "eNN-api-consolidation"
+    detail: >
+      Migrate all client calls (src/services/agentClient.ts) from
+      /api/agent/* to /api/v1/* equivalents (Gemini/OpenAI turn + defense
+      endpoints become v1 routes with Bearer auth, rate limiting, and RFC
+      9457 ProblemDetails). Remove the legacy /api/agent/* routes from
+      server.ts. Fix silent error swallowing (.catch(() => {})) in
+      agentClient.ts — failures become visible ProblemDetails surfaced to
+      the UI. Closes debt hotspots #1 and #4.
+  - area: "Configuration cleanup"
+    epic_slug: "eNN-config-cleanup"
+    detail: >
+      Make the dev master key env-configurable (AUTH_DEV_KEY env var with
+      the current hardcoded value as fallback), and remove declared-but-
+      unused dependencies (sharp) from package.json. Closes debt hotspot #5
+      and the consistency gap noted in tech-stack.md.
+
+out_of_scope:
+  - item: "Persistence layer (SQLite/file-based sessions and keys)"
+    why: "Deferred by user decision 2026-12-06. In-memory storage is acceptable for current single-user usage. Candidate for the next initiative after hardening lands."
+  - item: "New simulation features (new action types, chokepoints, agent roles, multiplayer)"
+    why: "Different initiative. Hardening must not change sim behavior; feature work on top of untested layers would compound risk."
+  - item: "UI/UX polish, 3D globe mode, new visualizations, responsive design"
+    why: "Different initiative. Component tests added here only cover existing rendering, not new UI."
+  - item: "Deployment, containerization, CI/CD pipeline, domain/TLS"
+    why: "Different initiative. This one makes the app trustworthy; shipping it is a separate concern with its own epic chain."
+  - item: "Observability stack (structured logging, metrics, tracing)"
+    why: "Deferred. wire-observability is a dedicated skill/phase; mixing it into hardening would blur scope. The test baseline makes future instrumentation verifiable."
+  - item: "Sim engine behavior changes"
+    why: "src/sim/ is already pure and tested (10 tests). Hardening treats it as a frozen contract; only its surrounding layers change."
+
+constraints:
+  - "TypeScript strict mode; named exports only; .ts extensions in imports (CONVENTIONS.md)"
+  - "API keys stay server-side; all external AI calls go through server routes"
+  - "TDD for all new logic: failing test before implementation"
+  - "Preflight must stay green: tsc --noEmit, node --import tsx --test, npm run build"
+  - "Environment: Termux/android-arm64 — dependencies must ship android-arm64 support (lesson from BLK-001: TS 7 native binary)"
+  - "Dependencies: open to test utilities (vitest/supertest/@testing-library or equivalents), prefer mature maintained libraries (Token Economy rule 2)"
+  - "workflow_mode: solo-git — branches via kickoff-branch, land via land-branch.sh"
+  - "Ordering: tests-first (baseline -> defenses -> consolidation -> config)"
+
+success_criteria:
+  - "All four test layers exist and pass: server/API, AI service, React component, integration"
+  - "Gemini path enforces timeout, exponential-backoff retry, and circuit breaker — proven by tests"
+  - "Exactly one API surface (/api/v1/*) remains; /api/agent/* routes are removed and grep-clean"
+  - "agentClient.ts has no silent .catch(() => {}) swallowing of AI/session calls; failures reach the UI"
+  - "Dev master key is env-configurable; no hardcoded key required in source"
+  - "sharp (unused) removed from dependencies"
+  - "Overall test coverage >= 80%; business-logic (src/server, src/services) >= 95%"
+  - "Preflight green and CONVENTIONS.md compliance verified at every epic merge"
+
+references:
+  - "specs/tech-architecture/tech-stack.md (debt hotspots #1-#5 drive the in_scope areas)"
+  - "CONVENTIONS.md (defensive-code requirements, TDD mandate, preflight definition)"
+  - "AGENTS.md (project conventions and never-rules)"
+  - "specs/state.yaml (session state; BLK-001 resolved 2026-12-05)"
