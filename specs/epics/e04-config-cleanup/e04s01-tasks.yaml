@@ -1,7 +1,7 @@
 story_id: e04s01
 title: Env-configurable dev key + dependency cleanup
 spec: e04s01-config-cleanup.md
-status: failing
+status: in_progress
 bcps: 5
 delta: MODIFIED   # AUTH_DEV_KEY env var with current hardcoded value as fallback
 tasks:
@@ -9,7 +9,7 @@ tasks:
     description: "RED: failing test — keyManager reads AUTH_DEV_KEY; falls back to current hardcoded value when unset; /meta reflects configured key."
     verify: "npm test -- src/server/authMiddleware.test.ts"
     risk: P1
-    status: failing
+    status: in_progress
     allure:
       severity: high
       categories: ["Auth", "Security Review", "TDD Red"]

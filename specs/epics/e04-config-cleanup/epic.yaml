@@ -6,12 +6,12 @@ id: e04
 title: Configuration Cleanup
 wsjf: 3.0
 total_bcps: 5
-status: todo
+status: in_progress
 constraint: |
   Runs last: depends on e01 baseline being green so removal is verifiable.
 stories:
   - id: e04s01
     title: Env-configurable dev key + dependency cleanup
     bcps: 5
-    status: todo
+    status: in_progress
     tasks: e04s01-tasks.yaml

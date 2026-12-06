@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NextFunction, Request, Response } from "express";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import express, { type NextFunction, type Request, type Response } from "express";
+import request from "supertest";
 // Response used only in cast helper below
 import { keyManager, requireBearerAuth } from "./authMiddleware.ts";
 
@@ -141,5 +142,64 @@ describe("requireBearerAuth", () => {
 
     expect(called).toBe(true);
     expect(testReq.apiKey?.name).toBe("integration client");
+  });
+});
+
+describe("AUTH_DEV_KEY environment configuration (e04s01)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("uses AUTH_DEV_KEY when set, enforces it in requireBearerAuth, and exposes it on /api/v1/meta", async () => {
+    vi.stubEnv("AUTH_DEV_KEY", "lb_live_custom_env_key_999");
+    vi.resetModules();
+
+    const { keyManager: envKeyManager, requireBearerAuth: envRequireAuth } = await import(
+      "./authMiddleware.ts"
+    );
+    const { v1Router: envV1Router } = await import("./v1Router.ts");
+
+    expect(envKeyManager.DEFAULT_DEV_KEY).toBe("lb_live_custom_env_key_999");
+
+    // Configured key succeeds; old fallback is rejected
+    const okRes = mockRes();
+    const okReq = req("Bearer lb_live_custom_env_key_999");
+    let okCalled = false;
+    envRequireAuth(okReq, okRes as unknown as Response, (() => {
+      okCalled = true;
+    }) as NextFunction);
+    expect(okCalled).toBe(true);
+    expect(okReq.apiKey?.id).toBe("key_dev_default");
+
+    const oldRes = mockRes();
+    envRequireAuth(
+      req("Bearer lb_live_dev_session_master_005"),
+      oldRes as unknown as Response,
+      (() => {}) as NextFunction
+    );
+    expect(oldRes.statusCode).toBe(403);
+
+    const app = express();
+    app.use("/api/v1", envV1Router);
+    const metaRes = await request(app).get("/api/v1/meta");
+    expect(metaRes.status).toBe(200);
+    expect(metaRes.body.defaultDevKey).toBe("lb_live_custom_env_key_999");
+  });
+
+  it("falls back to lb_live_dev_session_master_005 when AUTH_DEV_KEY is unset or blank", async () => {
+    vi.stubEnv("AUTH_DEV_KEY", "   ");
+    vi.resetModules();
+
+    const { keyManager: fallbackKeyManager } = await import("./authMiddleware.ts");
+    const { v1Router: fallbackV1Router } = await import("./v1Router.ts");
+
+    expect(fallbackKeyManager.DEFAULT_DEV_KEY).toBe("lb_live_dev_session_master_005");
+
+    const app = express();
+    app.use("/api/v1", fallbackV1Router);
+    const metaRes = await request(app).get("/api/v1/meta");
+    expect(metaRes.status).toBe(200);
+    expect(metaRes.body.defaultDevKey).toBe("lb_live_dev_session_master_005");
   });
 });
