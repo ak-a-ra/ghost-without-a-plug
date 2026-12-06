@@ -1,10 +1,10 @@
 # Project State — Logic Breach 005
-# Updated: 2026-12-06 (build-epic e01-test-baseline)
+# Updated: 2026-12-06 (build-epic e02-gemini-defenses)
 
 session:
   active_flow: build-epic
-  active_epic_id: e01-test-baseline
-  active_story_id: e01s04
+  active_epic_id: e02-gemini-defenses
+  active_story_id: e02s01
   started_at: "2026-12-04T11:00:00Z"
 
 vcs:
@@ -17,4 +17,4 @@ blockers: []
 
 handoff:
   next_skill: kickoff-branch
-  note: "e01-test-baseline complete: e01s01 server/API tests, e01s02 AI service tests, e01s03 component tests, e01s04 integration tests + coverage gates (global 80% / per-glob 95% for src/server + src/services) — all 227 tests pass, lint clean, build clean. Ready for e02-gemini-defenses."
+  note: "e01-test-baseline complete (all 4 layers). e02-gemini-defenses complete: 90s timeout, exponential backoff retry (3x), circuit breaker (3 failures -> open, 30s cooldown -> half-open -> closed). All 227 tests pass, lint clean, build clean. Ready for e03-api-consolidation."
