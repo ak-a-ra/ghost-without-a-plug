@@ -1,10 +1,10 @@
 # Project State — Logic Breach 005
-# Updated: 2026-12-06 (build-epic e03-api-consolidation)
+# Updated: 2026-12-06 (build-epic e03-api-consolidation complete -> e04-config-cleanup)
 
 session:
   active_flow: build_epic
-  active_epic_id: e03-api-consolidation
-  active_story_id: e03s03
+  active_epic_id: e04-config-cleanup
+  active_story_id: e04s01
   started_at: "2026-12-04T11:00:00Z"
 
 vcs:
@@ -17,4 +17,4 @@ blockers: []
 
 handoff:
   next_skill: develop-tdd
-  note: "e03s02 complete (agentClient.ts repointed to /api/v1/ai/* with Bearer auth; legacy /api/agent/* routes removed from server.ts; grep clean; 241 tests, 98.33% coverage). Next: e03s03 error visibility (no silent .catch(() => {}))."
+  note: "e03-api-consolidation complete (e03s01 v1 AI routes, e03s02 client migration + legacy route removal, e03s03 ProblemDetails visibility & UI surfacing; 244 tests, 98.29% coverage). Next: e04-config-cleanup (e04s01)."

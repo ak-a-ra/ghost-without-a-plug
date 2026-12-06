@@ -34,6 +34,7 @@ export type ApiErrorCode =
   | "RULE_CONFLICT"
   | "INVALID_REGION"
   | "INVALID_ACTION"
+  | "SERVICE_UNAVAILABLE"
   | "INTERNAL_SERVER_ERROR";
 
 export interface ApiKeyRecord {

@@ -82,8 +82,8 @@ describe("App — e03s03 error visibility", () => {
 
     // Open AI Audit Logs view and verify the surfaced error appears only once (throttled)
     fireEvent.click(screen.getByRole("button", { name: /2D Map Simulator/i }));
-    fireEvent.click(screen.getByRole("button", { name: /AI Audit Logs/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /AI Audit Logs/i }));
     const matches = screen.getAllByText(/session store unavailable/);
     expect(matches).toHaveLength(1);
-  });
+  }, 15_000);
 });

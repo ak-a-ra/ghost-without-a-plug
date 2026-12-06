@@ -1,7 +1,7 @@
 story_id: e03s03
 title: Error visibility — no silent swallowing
 spec: e03s03-error-visibility.md
-status: in_progress
+status: passing
 bcps: 3
 delta: MODIFIED   # .catch(() => {}) -> surfaced ProblemDetails visible in UI
 tasks:
@@ -9,7 +9,7 @@ tasks:
     description: "RED: failing tests — AI/session calls reject with parsed ProblemDetails; no silent catches on non-trivial calls."
     verify: "npm test -- src/services/agentClient.test.ts"
     risk: P1
-    status: in_progress
+    status: passing
     allure:
       severity: high
       categories: ["Client API", "TDD Red"]
@@ -17,7 +17,7 @@ tasks:
     description: "GREEN: ProblemDetails propagation + UI surfacing; log-and-continue only for background sync, always logged."
     verify: "npm test -- src/services && ! grep -n 'catch(() => {})' src/services/agentClient.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Client API", "TDD Green"]
@@ -25,7 +25,7 @@ tasks:
     description: "UI surfacing: failure entries render in BottomDock / AuditLogsView."
     verify: "npm test -- src/components"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["component", "UI"]
@@ -33,7 +33,7 @@ tasks:
     description: "Preflight green."
     verify: "npm run lint && npm test && npm run build"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Preflight"]

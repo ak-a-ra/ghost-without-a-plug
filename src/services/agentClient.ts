@@ -234,20 +234,94 @@ export function chooseFallbackDefenseMove(
   };
 }
 
+async function parseJsonSafe(res: Response): Promise<Record<string, unknown> | null> {
+  try {
+    const text = await res.text();
+    if (!text) return null;
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch (err) {
+    console.warn("[agentClient] Failed to parse JSON response", err);
+    return null;
+  }
+}
+
+function toProblemDetails(
+  res: Response,
+  data: Record<string, unknown> | null,
+  instance: string
+): ProblemDetails {
+  if (data && typeof data.status === "number" && typeof data.detail === "string") {
+    return {
+      type:
+        typeof data.type === "string"
+          ? data.type
+          : `https://logic-breach.dev/errors/http-${res.status}`,
+      title:
+        typeof data.title === "string"
+          ? data.title
+          : res.statusText || `HTTP ${res.status}`,
+      status: data.status,
+      detail: data.detail,
+      instance: typeof data.instance === "string" ? data.instance : instance,
+      ...(typeof data.code === "string" ? { code: data.code as ProblemDetails["code"] } : {}),
+    };
+  }
+  const detail =
+    (typeof data?.detail === "string" && data.detail) ||
+    (typeof data?.error === "string" && data.error) ||
+    res.statusText ||
+    `HTTP ${res.status}`;
+  return {
+    type: `https://logic-breach.dev/errors/http-${res.status}`,
+    title: res.statusText || `HTTP ${res.status}`,
+    status: res.status,
+    detail,
+    instance,
+  };
+}
+
+function networkProblem(
+  err: unknown,
+  fallbackDetail: string,
+  instance: string
+): ProblemDetails {
+  return {
+    type: "https://logic-breach.dev/errors/network-error",
+    title: "Network Error",
+    status: 500,
+    detail: err instanceof Error ? err.message : fallbackDetail,
+    instance,
+  };
+}
+
+export function formatProblemSummary(problem: ProblemDetails): string {
+  const label = problem.code || problem.title || "Error";
+  return `${label} (HTTP ${problem.status}): ${problem.detail}`;
+}
+
 export async function fetchServerAgentStatus(
   token = DEFAULT_DEV_KEY
-): Promise<{ geminiConfigured: boolean }> {
+): Promise<{ geminiConfigured: boolean; error?: ProblemDetails }> {
+  const instance = "/api/v1/ai/status";
   try {
-    const res = await fetch("/api/v1/ai/status", {
+    const res = await fetch(instance, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/json, application/problem+json",
       },
     });
-    if (!res.ok) return { geminiConfigured: false };
-    return (await res.json()) as { geminiConfigured: boolean };
-  } catch {
-    return { geminiConfigured: false };
+    const data = await parseJsonSafe(res);
+    if (!res.ok) {
+      const error = toProblemDetails(res, data, instance);
+      console.warn(`[agentClient] ${instance} failed: ${formatProblemSummary(error)}`);
+      return { geminiConfigured: false, error };
+    }
+    return { geminiConfigured: Boolean(data?.geminiConfigured) };
+  } catch (err: unknown) {
+    const error = networkProblem(err, "Status fetch failed", instance);
+    console.warn(`[agentClient] ${instance} threw: ${formatProblemSummary(error)}`);
+    return { geminiConfigured: false, error };
   }
 }
 
@@ -283,12 +357,17 @@ export async function requestAgentTurn(
           simState: sim,
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        const errMsg = data?.detail || data?.title || data?.error || `HTTP ${res.status}`;
+        const data = await parseJsonSafe(res);
+        const errMsg =
+          (typeof data?.detail === "string" && data.detail) ||
+          (typeof data?.title === "string" && data.title) ||
+          (typeof data?.error === "string" && data.error) ||
+          `HTTP ${res.status}`;
         onWarning(`Gemini Agent unavailable (${errMsg}). Used deterministic strategic fallback.`);
         return fallback;
       }
+      const data = await res.json();
       const d = data.decision as {
         targetCountryId?: string;
         actionType?: string;
@@ -348,12 +427,17 @@ export async function requestAgentTurn(
         simState: sim,
       }),
     });
-    const data = await res.json();
     if (!res.ok) {
-      const errMsg = data?.detail || data?.title || data?.error || `HTTP ${res.status}`;
+      const data = await parseJsonSafe(res);
+      const errMsg =
+        (typeof data?.detail === "string" && data.detail) ||
+        (typeof data?.title === "string" && data.title) ||
+        (typeof data?.error === "string" && data.error) ||
+        `HTTP ${res.status}`;
       onWarning(`Custom Endpoint error (${errMsg}). Used deterministic fallback.`);
       return fallback;
     }
+    const data = await res.json();
 
     const d = data.decision as {
       targetCountryId?: string;
@@ -418,12 +502,17 @@ export async function requestDefenseTurn(
           simState: sim,
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        const errMsg = data?.detail || data?.title || data?.error || `HTTP ${res.status}`;
+        const data = await parseJsonSafe(res);
+        const errMsg =
+          (typeof data?.detail === "string" && data.detail) ||
+          (typeof data?.title === "string" && data.title) ||
+          (typeof data?.error === "string" && data.error) ||
+          `HTTP ${res.status}`;
         onWarning(`Gemini Defense unavailable (${errMsg}). Used deterministic defense fallback.`);
         return fallback;
       }
+      const data = await res.json();
       const d = data.decision as {
         defenseAction?: string;
         targetCountryId?: string;
@@ -483,8 +572,12 @@ export async function requestDefenseTurn(
       }),
     });
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      const errMsg = data?.detail || data?.title || data?.error || `HTTP ${res.status}`;
+      const data = await parseJsonSafe(res);
+      const errMsg =
+        (typeof data?.detail === "string" && data.detail) ||
+        (typeof data?.title === "string" && data.title) ||
+        (typeof data?.error === "string" && data.error) ||
+        `HTTP ${res.status}`;
       onWarning(`Defense Endpoint error (${errMsg}). Used deterministic defense fallback.`);
       return fallback;
     }
@@ -511,7 +604,10 @@ export async function requestDefenseTurn(
       source: "openai",
       toolTrace: Array.isArray(d?.toolTrace) ? d.toolTrace : [],
     };
-  } catch {
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Connection failed";
+    console.warn(`[agentClient] OpenAI defense unreachable: ${msg}`);
+    onWarning(`Defense Endpoint unreachable (${msg}). Used deterministic defense fallback.`);
     return fallback;
   }
 }
@@ -520,6 +616,7 @@ export async function fetchRestSession(
   sessionId = "default",
   token = DEFAULT_DEV_KEY
 ): Promise<{ state: SimState; error?: ProblemDetails }> {
+  const instance = `/api/v1/sim/sessions/${sessionId}`;
   try {
     const res = await fetch(`/api/v1/sim/sessions/${encodeURIComponent(sessionId)}`, {
       headers: {
@@ -527,22 +624,15 @@ export async function fetchRestSession(
         Accept: "application/json, application/problem+json",
       },
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
-      return { state: null as any, error: data as ProblemDetails };
+      return { state: null as unknown as SimState, error: toProblemDetails(res, data, instance) };
     }
-    return { state: data.state };
+    return { state: data?.state as SimState };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Fetch session failed";
     return {
-      state: null as any,
-      error: {
-        type: "https://logic-breach.dev/errors/network-error",
-        title: "Network Error",
-        status: 500,
-        detail: msg,
-        instance: `/api/v1/sim/sessions/${sessionId}`,
-      },
+      state: null as unknown as SimState,
+      error: networkProblem(err, "Fetch session failed", instance),
     };
   }
 }
@@ -557,6 +647,7 @@ export async function executeRestAction(
   state?: SimState;
   error?: ProblemDetails;
 }> {
+  const instance = `/api/v1/sim/sessions/${sessionId}/actions`;
   try {
     const res = await fetch(
       `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/actions`,
@@ -570,24 +661,26 @@ export async function executeRestAction(
         body: JSON.stringify(payload),
       }
     );
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
+      const error = toProblemDetails(res, data, instance);
       return {
         success: false,
-        message: data.detail || "Action rejected by simulation rule",
-        error: data as ProblemDetails,
+        message: typeof data?.detail === "string" ? data.detail : "Action rejected by simulation rule",
+        error,
       };
     }
     return {
       success: true,
-      message: data.message,
-      state: data.state,
+      message: typeof data?.message === "string" ? data.message : "Action executed",
+      state: data?.state as SimState | undefined,
     };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Network error executing action";
+    const error = networkProblem(err, "Network error executing action", instance);
     return {
       success: false,
-      message: msg,
+      message: error.detail,
+      error,
     };
   }
 }
@@ -601,6 +694,7 @@ export async function advanceRestMonth(
   summary?: string;
   error?: ProblemDetails;
 }> {
+  const instance = `/api/v1/sim/sessions/${sessionId}/tick`;
   try {
     const res = await fetch(
       `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/tick`,
@@ -614,21 +708,17 @@ export async function advanceRestMonth(
         body: JSON.stringify({ months }),
       }
     );
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
-      return { error: data as ProblemDetails };
+      return { error: toProblemDetails(res, data, instance) };
     }
-    return { state: data.state, summary: data.summary };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Tick network error";
     return {
-      error: {
-        type: "https://logic-breach.dev/errors/network-error",
-        title: "Network Error",
-        status: 500,
-        detail: msg,
-        instance: `/api/v1/sim/sessions/${sessionId}/tick`,
-      },
+      state: data?.state as SimState | undefined,
+      summary: typeof data?.summary === "string" ? data.summary : undefined,
+    };
+  } catch (err: unknown) {
+    return {
+      error: networkProblem(err, "Tick network error", instance),
     };
   }
 }
@@ -638,6 +728,7 @@ export async function resetRestSession(
   options?: ResetSessionRequest,
   token = DEFAULT_DEV_KEY
 ): Promise<{ state?: SimState; error?: ProblemDetails }> {
+  const instance = `/api/v1/sim/sessions/${sessionId}/reset`;
   try {
     const res = await fetch(
       `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/reset`,
@@ -651,20 +742,14 @@ export async function resetRestSession(
         body: JSON.stringify(options || {}),
       }
     );
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
-      return { error: data as ProblemDetails };
+      return { error: toProblemDetails(res, data, instance) };
     }
-    return { state: data.state };
+    return { state: data?.state as SimState | undefined };
   } catch (err: unknown) {
     return {
-      error: {
-        type: "https://logic-breach.dev/errors/network-error",
-        title: "Network Error",
-        status: 500,
-        detail: err instanceof Error ? err.message : "Reset failed",
-        instance: `/api/v1/sim/sessions/${sessionId}/reset`,
-      },
+      error: networkProblem(err, "Reset failed", instance),
     };
   }
 }
@@ -673,6 +758,7 @@ export async function fetchSessionConfig(
   sessionId = "default",
   token = DEFAULT_DEV_KEY
 ): Promise<{ config?: AgentSettingsConfig; error?: ProblemDetails }> {
+  const instance = `/api/v1/sim/sessions/${sessionId}/config`;
   try {
     const res = await fetch(
       `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/config`,
@@ -683,20 +769,14 @@ export async function fetchSessionConfig(
         },
       }
     );
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
-      return { error: data as ProblemDetails };
+      return { error: toProblemDetails(res, data, instance) };
     }
-    return { config: data.config };
+    return { config: data?.config as AgentSettingsConfig | undefined };
   } catch (err: unknown) {
     return {
-      error: {
-        type: "https://logic-breach.dev/errors/network-error",
-        title: "Network Error",
-        status: 500,
-        detail: err instanceof Error ? err.message : "Fetch config failed",
-        instance: `/api/v1/sim/sessions/${sessionId}/config`,
-      },
+      error: networkProblem(err, "Fetch config failed", instance),
     };
   }
 }
@@ -706,6 +786,7 @@ export async function updateSessionConfig(
   patch: Partial<AgentSettingsConfig>,
   token = DEFAULT_DEV_KEY
 ): Promise<{ config?: AgentSettingsConfig; error?: ProblemDetails }> {
+  const instance = `/api/v1/sim/sessions/${sessionId}/config`;
   try {
     const res = await fetch(
       `/api/v1/sim/sessions/${encodeURIComponent(sessionId)}/config`,
@@ -719,20 +800,14 @@ export async function updateSessionConfig(
         body: JSON.stringify(patch),
       }
     );
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) {
-      return { error: data as ProblemDetails };
+      return { error: toProblemDetails(res, data, instance) };
     }
-    return { config: data.config };
+    return { config: data?.config as AgentSettingsConfig | undefined };
   } catch (err: unknown) {
     return {
-      error: {
-        type: "https://logic-breach.dev/errors/network-error",
-        title: "Network Error",
-        status: 500,
-        detail: err instanceof Error ? err.message : "Update config failed",
-        instance: `/api/v1/sim/sessions/${sessionId}/config`,
-      },
+      error: networkProblem(err, "Update config failed", instance),
     };
   }
 }
