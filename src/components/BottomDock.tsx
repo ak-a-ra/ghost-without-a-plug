@@ -129,6 +129,8 @@ export const BottomDock: React.FC<BottomDockProps> = ({
     },
   ];
 
+  const latestWarn = feedEntries.find((e) => e.style === "warn");
+
   return (
     <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
       {/* Dock Tab Bar */}
@@ -184,6 +186,24 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           <span>Agent Settings</span>
         </button>
       </div>
+
+      {latestWarn && dockTab !== "feed" && (
+        <div
+          role="status"
+          className="px-4 py-2 border-b border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2"
+        >
+          <span className="truncate">
+            <strong className="font-semibold">{latestWarn.actor}:</strong> {latestWarn.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setDockTab("feed")}
+            className="shrink-0 font-semibold underline hover:no-underline"
+          >
+            View log
+          </button>
+        </div>
+      )}
 
       {/* Tab 1: Country Inspector & Verdict */}
       {dockTab === "inspector" && (

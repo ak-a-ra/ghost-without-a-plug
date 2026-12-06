@@ -1,9 +1,19 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { keyManager, requireBearerAuth } from "./authMiddleware.ts";
 import { rateLimiterMiddleware } from "./rateLimiter.ts";
 import { sendProblem } from "./problemDetails.ts";
 import { sessionStore } from "./sessionStore.ts";
 import { getOpenApiSpec } from "./openApiSpec.ts";
+import {
+  isGeminiConfigured,
+  runGeminiAgentTurn,
+  runGeminiDefenseTurn,
+  type ThinkingMode,
+} from "./geminiService.ts";
+import {
+  runOpenAiCompletion,
+  runOpenAiReActTurn,
+} from "./openaiService.ts";
 import {
   VALID_ACTION_TYPES,
   VALID_DEFENSE_ACTIONS,
@@ -13,9 +23,11 @@ import {
   resolveRegionId,
 } from "../sim/agentTools.ts";
 import type {
+  ApiErrorCode,
   CreateSessionRequest,
   ExecuteActionRequest,
   MintApiKeyRequest,
+  ProblemDetails,
   ResetSessionRequest,
   TickSessionRequest,
 } from "../api/contracts.ts";
@@ -392,5 +404,260 @@ v1Router.put("/sim/sessions/:id/config", (req, res) => {
     config: updated,
     message: "Session AI configuration updated successfully.",
   });
+});
+
+function parseThinkingMode(value: unknown): ThinkingMode | undefined {
+  return value === "none" || value === "low" || value === "mid" || value === "high"
+    ? value
+    : undefined;
+}
+
+function sendAiServiceError(
+  res: Response,
+  instance: string,
+  err: unknown,
+  defaultStatus: number,
+  fallbackMessage: string
+) {
+  const pb = (err as { problemDetails?: ProblemDetails } | null)?.problemDetails;
+  if (pb && typeof pb === "object" && typeof pb.status === "number") {
+    return res
+      .status(pb.status)
+      .setHeader("Content-Type", "application/problem+json")
+      .json({
+        ...pb,
+        instance,
+        timestamp: pb.timestamp ?? new Date().toISOString(),
+      });
+  }
+
+  const rawStatus = (err as { statusCode?: number; status?: number } | null)?.statusCode ??
+    (err as { status?: number } | null)?.status;
+  const status =
+    typeof rawStatus === "number" && rawStatus >= 400 && rawStatus < 600
+      ? rawStatus
+      : defaultStatus;
+  const detail = err instanceof Error ? err.message : fallbackMessage;
+  const code: ApiErrorCode =
+    status === 400
+      ? "INVALID_PAYLOAD"
+      : status === 503
+        ? "SERVICE_UNAVAILABLE"
+        : "INTERNAL_SERVER_ERROR";
+
+  return sendProblem(res, {
+    status,
+    code,
+    title:
+      status === 400
+        ? "Invalid Request"
+        : status === 503
+          ? "Service Unavailable"
+          : status === 504
+            ? "Upstream Timeout"
+            : "AI Proxy Error",
+    detail,
+    instance,
+  });
+}
+
+// 9. Protected AI Proxy Endpoints (Bearer auth + rate limiter applied above)
+v1Router.get("/ai/status", (_req, res) => {
+  res.json({ geminiConfigured: isGeminiConfigured() });
+});
+
+v1Router.post("/ai/gemini/turn", async (req, res) => {
+  try {
+    const { model, thinkingMode, systemInstruction, goal, simulationJson, simState } =
+      req.body ?? {};
+    if (typeof systemInstruction !== "string" || typeof simulationJson !== "string") {
+      return sendProblem(res, {
+        status: 400,
+        code: "INVALID_PAYLOAD",
+        title: "Invalid Gemini Turn Payload",
+        detail: "Fields 'systemInstruction' and 'simulationJson' must be strings.",
+        instance: req.originalUrl,
+        invalidParams: [
+          ...(typeof systemInstruction !== "string"
+            ? [{ name: "systemInstruction", reason: "Must be a string" }]
+            : []),
+          ...(typeof simulationJson !== "string"
+            ? [{ name: "simulationJson", reason: "Must be a string" }]
+            : []),
+        ],
+      });
+    }
+
+    const decision = await runGeminiAgentTurn({
+      model: typeof model === "string" ? model : undefined,
+      thinkingMode: parseThinkingMode(thinkingMode),
+      systemInstruction,
+      goal: typeof goal === "string" ? goal : "",
+      simulationJson,
+      simState: simState && typeof simState === "object" ? simState : undefined,
+    });
+    return res.json({ decision });
+  } catch (err: unknown) {
+    return sendAiServiceError(
+      res,
+      req.originalUrl,
+      err,
+      500,
+      "Gemini agent turn failed."
+    );
+  }
+});
+
+v1Router.post("/ai/gemini/defense", async (req, res) => {
+  try {
+    const { model, thinkingMode, defenseInstruction, aiMoveJson, simulationJson, simState } =
+      req.body ?? {};
+    if (
+      typeof defenseInstruction !== "string" ||
+      typeof aiMoveJson !== "string" ||
+      typeof simulationJson !== "string"
+    ) {
+      return sendProblem(res, {
+        status: 400,
+        code: "INVALID_PAYLOAD",
+        title: "Invalid Gemini Defense Payload",
+        detail: "Fields 'defenseInstruction', 'aiMoveJson', and 'simulationJson' must be strings.",
+        instance: req.originalUrl,
+      });
+    }
+
+    const decision = await runGeminiDefenseTurn({
+      model: typeof model === "string" ? model : undefined,
+      thinkingMode: parseThinkingMode(thinkingMode),
+      defenseInstruction,
+      aiMoveJson,
+      simulationJson,
+      simState: simState && typeof simState === "object" ? simState : undefined,
+    });
+    return res.json({ decision });
+  } catch (err: unknown) {
+    return sendAiServiceError(
+      res,
+      req.originalUrl,
+      err,
+      500,
+      "Gemini defense turn failed."
+    );
+  }
+});
+
+v1Router.post("/ai/openai/turn", async (req, res) => {
+  try {
+    const { endpoint, model, apiKey, systemInstruction, goal, simulationJson, simState } =
+      req.body ?? {};
+    if (
+      typeof endpoint !== "string" ||
+      typeof model !== "string" ||
+      typeof systemInstruction !== "string" ||
+      typeof simulationJson !== "string"
+    ) {
+      return sendProblem(res, {
+        status: 400,
+        code: "INVALID_PAYLOAD",
+        title: "Invalid OpenAI Turn Payload",
+        detail: "Missing endpoint, model, systemInstruction, or simulationJson.",
+        instance: req.originalUrl,
+      });
+    }
+
+    const decision = await runOpenAiReActTurn({
+      endpoint,
+      model,
+      apiKey: typeof apiKey === "string" ? apiKey : undefined,
+      role: "ai",
+      systemInstruction,
+      goal: typeof goal === "string" ? goal : "",
+      simulationJson,
+      simState: simState && typeof simState === "object" ? simState : undefined,
+    });
+    return res.json({ decision });
+  } catch (err: unknown) {
+    return sendAiServiceError(
+      res,
+      req.originalUrl,
+      err,
+      502,
+      "OpenAI ReAct turn failed."
+    );
+  }
+});
+
+v1Router.post("/ai/openai/defense", async (req, res) => {
+  try {
+    const { endpoint, model, apiKey, defenseInstruction, aiMoveJson, simulationJson, simState } =
+      req.body ?? {};
+    if (
+      typeof endpoint !== "string" ||
+      typeof model !== "string" ||
+      typeof defenseInstruction !== "string" ||
+      typeof aiMoveJson !== "string" ||
+      typeof simulationJson !== "string"
+    ) {
+      return sendProblem(res, {
+        status: 400,
+        code: "INVALID_PAYLOAD",
+        title: "Invalid OpenAI Defense Payload",
+        detail: "Missing defense request parameters.",
+        instance: req.originalUrl,
+      });
+    }
+
+    const decision = await runOpenAiReActTurn({
+      endpoint,
+      model,
+      apiKey: typeof apiKey === "string" ? apiKey : undefined,
+      role: "defense",
+      systemInstruction: defenseInstruction,
+      aiMoveJson,
+      simulationJson,
+      simState: simState && typeof simState === "object" ? simState : undefined,
+    });
+    return res.json({ decision });
+  } catch (err: unknown) {
+    return sendAiServiceError(
+      res,
+      req.originalUrl,
+      err,
+      502,
+      "OpenAI Defense ReAct turn failed."
+    );
+  }
+});
+
+v1Router.post("/ai/openai", async (req, res) => {
+  try {
+    const { endpoint, model, apiKey, systemPrompt, userPrompt } = req.body ?? {};
+    if (typeof endpoint !== "string" || typeof model !== "string" || typeof userPrompt !== "string") {
+      return sendProblem(res, {
+        status: 400,
+        code: "INVALID_PAYLOAD",
+        title: "Invalid OpenAI Prompt Payload",
+        detail: "Missing endpoint, model, or userPrompt.",
+        instance: req.originalUrl,
+      });
+    }
+
+    const result = await runOpenAiCompletion({
+      endpoint,
+      model,
+      apiKey: typeof apiKey === "string" ? apiKey : undefined,
+      systemPrompt: typeof systemPrompt === "string" ? systemPrompt : undefined,
+      userPrompt,
+    });
+    return res.json(result);
+  } catch (err: unknown) {
+    return sendAiServiceError(
+      res,
+      req.originalUrl,
+      err,
+      502,
+      "Failed to reach custom OpenAI-compatible endpoint."
+    );
+  }
 });
 

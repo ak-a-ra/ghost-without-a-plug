@@ -8,7 +8,7 @@ id: e03
 title: API Surface Consolidation
 wsjf: 4.5
 total_bcps: 13
-status: todo
+status: done
 constraint: |
   Sequential dependency: migrate client first, then remove server routes,
   keeping the app functional at every merge. Failures must become visible
@@ -17,15 +17,15 @@ stories:
   - id: e03s01
     title: v1 routes for AI turn + defense endpoints
     bcps: 5
-    status: todo
+    status: done
     tasks: e03s01-tasks.yaml
   - id: e03s02
     title: Migrate agentClient.ts to /api/v1, remove legacy routes
     bcps: 5
-    status: todo
+    status: done
     tasks: e03s02-tasks.yaml
   - id: e03s03
     title: Error visibility — no silent swallowing
     bcps: 3
-    status: todo
+    status: done
     tasks: e03s03-tasks.yaml

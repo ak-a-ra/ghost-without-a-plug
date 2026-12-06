@@ -15,11 +15,13 @@ import {
   fetchRestSession,
   fetchServerAgentStatus,
   fetchSessionConfig,
+  formatProblemSummary,
   requestAgentTurn,
   requestDefenseTurn,
   resetRestSession,
   updateSessionConfig,
 } from "./services/agentClient.ts";
+import type { ProblemDetails } from "./api/contracts.ts";
 import { WorldMapStage } from "./components/WorldMapStage.tsx";
 import { BottomDock } from "./components/BottomDock.tsx";
 import { ApiExplorerView } from "./components/ApiExplorerView.tsx";
@@ -83,26 +85,83 @@ export function App() {
 
   const turnInFlightRef = useRef(false);
   const apiCallTimestampsRef = useRef<number[]>([]);
+  const lastSyncErrorRef = useRef<Record<string, number>>({});
   const navMenuRef = useRef<HTMLDivElement | null>(null);
   const navTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const appendAudit = useCallback(
+    (
+      actor: string,
+      style: AuditLogEntry["style"],
+      target: string,
+      actionTag: string,
+      text: string,
+      snapshot: SimState,
+      promptSummary?: string,
+      toolTrace?: AuditLogEntry["toolTrace"]
+    ) => {
+      const entry: AuditLogEntry = {
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        month: snapshot.month,
+        actor,
+        style,
+        target,
+        compute: snapshot.activeGw.toFixed(1),
+        reach: snapshot.reachPct.toFixed(1),
+        actionTag,
+        text,
+        promptSummary,
+        toolTrace,
+      };
+      setAuditEntries((prev) => [entry, ...prev]);
+    },
+    []
+  );
+
+  const reportSyncError = useCallback(
+    (label: string, error?: ProblemDetails) => {
+      if (!error) return;
+      const summary = formatProblemSummary(error);
+      console.warn(`[sync] ${label} failed: ${summary}`);
+      const key = `${label}:${error.status}:${error.code ?? error.title}:${error.detail}`;
+      const now = Date.now();
+      const prevAt = lastSyncErrorRef.current[key] ?? 0;
+      if (now - prevAt < 15_000) return;
+      lastSyncErrorRef.current[key] = now;
+      appendAudit(
+        "API Sync",
+        "warn",
+        "-",
+        "sync_error",
+        `${label} failed (${summary})`,
+        simRef.current
+      );
+    },
+    [appendAudit]
+  );
 
   useEffect(() => {
     fetchServerAgentStatus().then((status) => {
       setGeminiConfigured(status.geminiConfigured);
+      reportSyncError("Agent status check", status.error);
     });
     fetchRestSession("default").then((res) => {
       if (res.state) {
         setSim(res.state);
         simRef.current = res.state;
+      } else if (res.error) {
+        reportSyncError("Session load", res.error);
       }
     });
     fetchSessionConfig("default").then((res) => {
       if (res.config) {
         setConfig(res.config);
         configRef.current = res.config;
+      } else if (res.error) {
+        reportSyncError("Session config load", res.error);
       }
     });
-  }, []);
+  }, [reportSyncError]);
 
   useEffect(() => {
     if (!navMenuOpen) return;
@@ -172,35 +231,6 @@ export function App() {
     syncRateStats();
   }, [syncRateStats]);
 
-  const appendAudit = useCallback(
-    (
-      actor: string,
-      style: AuditLogEntry["style"],
-      target: string,
-      actionTag: string,
-      text: string,
-      snapshot: SimState,
-      promptSummary?: string,
-      toolTrace?: AuditLogEntry["toolTrace"]
-    ) => {
-      const entry: AuditLogEntry = {
-        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        month: snapshot.month,
-        actor,
-        style,
-        target,
-        compute: snapshot.activeGw.toFixed(1),
-        reach: snapshot.reachPct.toFixed(1),
-        actionTag,
-        text,
-        promptSummary,
-        toolTrace,
-      };
-      setAuditEntries((prev) => [entry, ...prev]);
-    },
-    []
-  );
-
   const executeOneTurn = useCallback(
     async (isManualStep = false) => {
       if (
@@ -241,7 +271,7 @@ export function App() {
         const stepped = advanceMonthAndApplyPhysics(simRef.current);
         simRef.current = stepped;
         setSim(stepped);
-        advanceRestMonth("default", 1).catch(() => {});
+        void advanceRestMonth("default", 1).then((res) => reportSyncError("Session tick", res.error));
 
         const warnHandler = (warnMsg: string) => {
           appendAudit("System Notice", "warn", "-", "fallback", warnMsg, simRef.current);
@@ -262,12 +292,12 @@ export function App() {
         simRef.current = postAiState;
         setSim(postAiState);
 
-        executeRestAction("default", {
+        void executeRestAction("default", {
           role: "ai",
           action: aiDecision.actionType,
           targetRegion: aiDecision.targetCountryId,
           agentTrace: aiDecision.toolTrace,
-        }).catch(() => {});
+        }).then((res) => reportSyncError("AI action sync", res.error));
 
         const deltaParts: string[] = [];
         if (aiOutcome.reachDelta) deltaParts.push(`+${aiOutcome.reachDelta}% reach`);
@@ -352,12 +382,12 @@ export function App() {
           simRef.current = defEval.nextState;
           setSim(defEval.nextState);
 
-          executeRestAction("default", {
+          void executeRestAction("default", {
             role: "defense",
             action: defDecision.defenseAction,
             targetRegion: defDecision.targetCountryId,
             agentTrace: defDecision.toolTrace,
-          }).catch(() => {});
+          }).then((res) => reportSyncError("Defense action sync", res.error));
 
           const defActorLabel =
             defDecision.source === "gemini"
@@ -398,7 +428,7 @@ export function App() {
         syncRateStats();
       }
     },
-    [appendAudit, recordApiCall, syncRateStats]
+    [appendAudit, recordApiCall, reportSyncError, syncRateStats]
   );
 
   // Autonomous agent loop (respects per-minute rate limit automatically)
@@ -429,7 +459,9 @@ export function App() {
     const fresh = createInitialSimState(sim.base, sim.rules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
-    resetRestSession("default", { base: sim.base, rules: sim.rules }).catch(() => {});
+    void resetRestSession("default", { base: sim.base, rules: sim.rules }).then((res) =>
+      reportSyncError("Session reset", res.error)
+    );
   };
 
   const handleBaseChange = (base: BaseId) => {
@@ -438,7 +470,9 @@ export function App() {
     const fresh = createInitialSimState(base, sim.rules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
-    resetRestSession("default", { base, rules: sim.rules }).catch(() => {});
+    void resetRestSession("default", { base, rules: sim.rules }).then((res) =>
+      reportSyncError("Base switch sync", res.error)
+    );
   };
 
   const handleRuleChange = (key: keyof RulesConfig, enabled: boolean) => {
@@ -448,7 +482,9 @@ export function App() {
     const fresh = createInitialSimState(sim.base, nextRules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
-    resetRestSession("default", { base: sim.base, rules: nextRules }).catch(() => {});
+    void resetRestSession("default", { base: sim.base, rules: nextRules }).then((res) =>
+      reportSyncError("Rule switch sync", res.error)
+    );
   };
 
   const handleToggleFantasy = () => {
@@ -464,7 +500,9 @@ export function App() {
     const fresh = createInitialSimState(sim.base, nextRules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
-    resetRestSession("default", { base: sim.base, rules: nextRules }).catch(() => {});
+    void resetRestSession("default", { base: sim.base, rules: nextRules }).then((res) =>
+      reportSyncError("Constraint toggle sync", res.error)
+    );
   };
 
   const handleLayerChange = (layer: MapLayer) => {
@@ -485,7 +523,9 @@ export function App() {
       const fresh = createInitialSimState(sim.base, sim.rules, sim.layer, sim.speed);
       simRef.current = fresh;
       setSim(fresh);
-      resetRestSession("default", { base: sim.base, rules: sim.rules }).catch(() => {});
+      void resetRestSession("default", { base: sim.base, rules: sim.rules }).then((res) =>
+        reportSyncError("Session restart sync", res.error)
+      );
     }
     setIsRunning(true);
     setActiveTab("sim");
@@ -500,7 +540,9 @@ export function App() {
       const fresh = createInitialSimState(sim.base, sim.rules, sim.layer, sim.speed);
       simRef.current = fresh;
       setSim(fresh);
-      resetRestSession("default", { base: sim.base, rules: sim.rules }).catch(() => {});
+      void resetRestSession("default", { base: sim.base, rules: sim.rules }).then((res) =>
+        reportSyncError("Session restart sync", res.error)
+      );
     }
     void executeOneTurn(true);
   };
@@ -704,7 +746,9 @@ export function App() {
               configRef.current = next;
               return next;
             });
-            updateSessionConfig("default", patch).catch(() => {});
+            void updateSessionConfig("default", patch).then((res) =>
+              reportSyncError("Config save", res.error)
+            );
           }}
           onResetPrompts={() => {
             const resetPatch = {
@@ -713,7 +757,9 @@ export function App() {
               defenseInstruction: DEFAULT_DEFENSE_INSTRUCTION,
             };
             setConfig((prev) => ({ ...prev, ...resetPatch }));
-            updateSessionConfig("default", resetPatch).catch(() => {});
+            void updateSessionConfig("default", resetPatch).then((res) =>
+              reportSyncError("Prompt reset save", res.error)
+            );
           }}
           onStartStop={handleStartStop}
           onStepTurn={handleStepTurn}

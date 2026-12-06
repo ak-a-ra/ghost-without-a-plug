@@ -8,7 +8,7 @@ id: e02
 title: Gemini Defensive Code
 wsjf: 6.0
 total_bcps: 8
-status: todo
+status: passing
 constraint: |
   src/sim/ is a frozen contract — only src/server/geminiService.ts and its
   tests change. The existing OpenAI timeout test (e01s02 task 3) is the
@@ -17,5 +17,5 @@ stories:
   - id: e02s01
     title: Gemini timeout, backoff retry, circuit breaker
     bcps: 8
-    status: todo
+    status: passing
     tasks: e02s01-tasks.yaml

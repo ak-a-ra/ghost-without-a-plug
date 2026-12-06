@@ -12,17 +12,32 @@ declare global {
   }
 }
 
+const FALLBACK_DEV_KEY = "lb_live_dev_session_master_005";
+
+export function resolveDevKey(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.AUTH_DEV_KEY?.trim();
+  return configured ? configured : FALLBACK_DEV_KEY;
+}
+
+function maskKey(rawKey: string): string {
+  if (rawKey.length >= 12) {
+    return `${rawKey.slice(0, 8)}••••••••${rawKey.slice(-3)}`;
+  }
+  return "••••••••";
+}
+
 class KeyManager {
   private keys = new Map<string, ApiKeyRecord>();
-  public readonly DEFAULT_DEV_KEY = "lb_live_dev_session_master_005";
+  public readonly DEFAULT_DEV_KEY: string;
 
-  constructor() {
+  constructor(devKey = resolveDevKey()) {
+    this.DEFAULT_DEV_KEY = devKey;
     // Seed standard development key for web preview
     this.keys.set(this.DEFAULT_DEV_KEY, {
       id: "key_dev_default",
       name: "Web Preview Client",
       key: this.DEFAULT_DEV_KEY,
-      maskedKey: "lb_live_••••••••005",
+      maskedKey: maskKey(this.DEFAULT_DEV_KEY),
       createdAt: new Date().toISOString(),
       rateLimit: 60,
       totalCalls: 0,

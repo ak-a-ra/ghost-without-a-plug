@@ -1,21 +1,20 @@
 # Project State — Logic Breach 005
-# Updated: 2026-12-05 (survey-context)
+# Updated: 2026-12-06 (audit-code PASS across e01–e04 -> commit-message / request-review)
 
 session:
-  active_flow: none
-  active_epic_id: null
-  active_story_id: null
+  active_flow: audit_code
+  active_epic_id: e04-config-cleanup
+  active_story_id: e04s01
   started_at: "2026-12-04T11:00:00Z"
 
 vcs:
   kind: git
   branch: prod-hardening
-  worktree: /data/data/com.termux/files/home/projects/prod-hardening
 
 workflow_mode: solo-git
 
 blockers: []
 
 handoff:
-  next_skill: develop-tdd
-  note: "plan-work complete. All 9 stories have countable spec .md + spec-annotated tasks.yaml (allure blocks, risk fields, status: failing ledger). plan-consistency-check PASS on all 4 capsules. kickoff-branch complete: worktree ../prod-hardening on branch prod-hardening, preflight green (lint+tsc+build; Termux shebang fix applied; no test script yet — e01s01 task 1 adds it). Next: develop-tdd on e01s01."
+  next_skill: commit-message
+  note: "audit-code complete on prod-hardening: removed null as unknown as SimState cast in agentClient.ts, extracted extractErrorMessage (DRY), fixed thinkingMode mid/high forwarding in v1Router.ts; 247 Vitest (98.30%) + 10 engine tests + lint + build green. Next: commit-message -> request-review -> release-branch."
