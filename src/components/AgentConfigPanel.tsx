@@ -489,9 +489,9 @@ export const AgentConfigPanel: React.FC<AgentConfigPanelProps> = ({
                   <span>JSON Output &amp; REST API Contract</span>
                 </div>
                 <div className="text-slate-600 dark:text-slate-300 space-y-1">
-                  <div className="font-semibold text-slate-800 dark:text-slate-200">Turn Endpoints (Server Proxy)</div>
-                  <div><code className="font-mono">POST /api/agent/gemini/turn</code> · <code className="font-mono">/defense</code></div>
-                  <div><code className="font-mono">POST /api/agent/openai/turn</code> · <code className="font-mono">/defense</code></div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">Turn Endpoints (Server Proxy, Bearer Auth)</div>
+                  <div><code className="font-mono">POST /api/v1/ai/gemini/turn</code> · <code className="font-mono">/defense</code></div>
+                  <div><code className="font-mono">POST /api/v1/ai/openai/turn</code> · <code className="font-mono">/defense</code></div>
                 </div>
                 <div className="text-slate-600 dark:text-slate-300 space-y-1 pt-1.5 border-t border-slate-200 dark:border-slate-800">
                   <div className="font-semibold text-slate-800 dark:text-slate-200">REST Simulation API (`/api/v1`, Bearer Auth)</div>

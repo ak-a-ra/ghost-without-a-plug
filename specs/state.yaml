@@ -4,7 +4,7 @@
 session:
   active_flow: build_epic
   active_epic_id: e03-api-consolidation
-  active_story_id: e03s02
+  active_story_id: e03s03
   started_at: "2026-12-04T11:00:00Z"
 
 vcs:
@@ -17,4 +17,4 @@ blockers: []
 
 handoff:
   next_skill: develop-tdd
-  note: "e03s01 complete (v1 /api/v1/ai/* routes with Bearer auth, rate limiting, RFC 9457 ProblemDetails; 241 tests, 98.33% coverage). Next: e03s02 migrate agentClient.ts to /api/v1/ai/* and remove legacy /api/agent/* routes."
+  note: "e03s02 complete (agentClient.ts repointed to /api/v1/ai/* with Bearer auth; legacy /api/agent/* routes removed from server.ts; grep clean; 241 tests, 98.33% coverage). Next: e03s03 error visibility (no silent .catch(() => {}))."

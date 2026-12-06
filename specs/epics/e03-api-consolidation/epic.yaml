@@ -22,7 +22,7 @@ stories:
   - id: e03s02
     title: Migrate agentClient.ts to /api/v1, remove legacy routes
     bcps: 5
-    status: todo
+    status: done
     tasks: e03s02-tasks.yaml
   - id: e03s03
     title: Error visibility — no silent swallowing

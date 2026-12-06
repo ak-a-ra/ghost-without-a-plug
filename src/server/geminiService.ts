@@ -277,7 +277,7 @@ async function callGeminiWithResilience(
       title: "Gemini Service Unavailable",
       status: 503,
       detail,
-      instance: "/api/agent/gemini",
+      instance: "/api/v1/ai/gemini",
       code: "SERVICE_UNAVAILABLE",
       timestamp: new Date().toISOString(),
     };

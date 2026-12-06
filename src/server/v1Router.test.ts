@@ -301,7 +301,7 @@ describe("v1Router — AI routes (e03s01)", () => {
         title: "Gemini Service Unavailable",
         status: 503,
         detail: "Circuit open",
-        instance: "/api/agent/gemini",
+        instance: "/api/v1/ai/gemini",
         code: "SERVICE_UNAVAILABLE",
       },
     });

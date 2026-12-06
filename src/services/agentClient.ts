@@ -234,9 +234,16 @@ export function chooseFallbackDefenseMove(
   };
 }
 
-export async function fetchServerAgentStatus(): Promise<{ geminiConfigured: boolean }> {
+export async function fetchServerAgentStatus(
+  token = DEFAULT_DEV_KEY
+): Promise<{ geminiConfigured: boolean }> {
   try {
-    const res = await fetch("/api/agent/status");
+    const res = await fetch("/api/v1/ai/status", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json, application/problem+json",
+      },
+    });
     if (!res.ok) return { geminiConfigured: false };
     return (await res.json()) as { geminiConfigured: boolean };
   } catch {
@@ -247,7 +254,8 @@ export async function fetchServerAgentStatus(): Promise<{ geminiConfigured: bool
 export async function requestAgentTurn(
   sim: SimState,
   config: AgentSettingsConfig,
-  onWarning: (msg: string) => void
+  onWarning: (msg: string) => void,
+  token = DEFAULT_DEV_KEY
 ): Promise<AgentTurnDecision> {
   const fallback = chooseFallbackAgentMove(sim, config.systemInstruction, config.goal);
 
@@ -259,9 +267,13 @@ export async function requestAgentTurn(
 
   if (config.engineMode === "gemini") {
     try {
-      const res = await fetch("/api/agent/gemini/turn", {
+      const res = await fetch("/api/v1/ai/gemini/turn", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json, application/problem+json",
+        },
         body: JSON.stringify({
           model: config.geminiModel,
           thinkingMode: config.thinkingMode,
@@ -273,7 +285,8 @@ export async function requestAgentTurn(
       });
       const data = await res.json();
       if (!res.ok) {
-        onWarning(`Gemini Agent unavailable (${data?.error || `HTTP ${res.status}`}). Used deterministic strategic fallback.`);
+        const errMsg = data?.detail || data?.title || data?.error || `HTTP ${res.status}`;
+        onWarning(`Gemini Agent unavailable (${errMsg}). Used deterministic strategic fallback.`);
         return fallback;
       }
       const d = data.decision as {
@@ -305,7 +318,7 @@ export async function requestAgentTurn(
     }
   }
 
-  // Custom OpenAI-compatible ReAct endpoint (/api/agent/openai/turn)
+  // Custom OpenAI-compatible ReAct endpoint (/api/v1/ai/openai/turn)
   const endpoint = config.openaiEndpoint.trim();
   const model =
     config.openaiModel === "custom"
@@ -318,9 +331,13 @@ export async function requestAgentTurn(
   }
 
   try {
-    const res = await fetch("/api/agent/openai/turn", {
+    const res = await fetch("/api/v1/ai/openai/turn", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json, application/problem+json",
+      },
       body: JSON.stringify({
         endpoint,
         model,
@@ -333,7 +350,8 @@ export async function requestAgentTurn(
     });
     const data = await res.json();
     if (!res.ok) {
-      onWarning(`Custom Endpoint error (${data?.error || `HTTP ${res.status}`}). Used deterministic fallback.`);
+      const errMsg = data?.detail || data?.title || data?.error || `HTTP ${res.status}`;
+      onWarning(`Custom Endpoint error (${errMsg}). Used deterministic fallback.`);
       return fallback;
     }
 
@@ -370,7 +388,8 @@ export async function requestDefenseTurn(
   sim: SimState,
   aiMove: { targetCountryId: string; targetName: string; actionType: ActionType; outcome: string; reason: string; reasoning: string },
   config: AgentSettingsConfig,
-  onWarning: (msg: string) => void
+  onWarning: (msg: string) => void,
+  token = DEFAULT_DEV_KEY
 ): Promise<DefenseTurnDecision> {
   const fallback = chooseFallbackDefenseMove(sim, aiMove);
 
@@ -383,9 +402,13 @@ export async function requestDefenseTurn(
 
   if (config.engineMode === "gemini") {
     try {
-      const res = await fetch("/api/agent/gemini/defense", {
+      const res = await fetch("/api/v1/ai/gemini/defense", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json, application/problem+json",
+        },
         body: JSON.stringify({
           model: config.geminiModel,
           thinkingMode: config.thinkingMode,
@@ -397,7 +420,8 @@ export async function requestDefenseTurn(
       });
       const data = await res.json();
       if (!res.ok) {
-        onWarning(`Gemini Defense unavailable (${data?.error || `HTTP ${res.status}`}). Used deterministic defense fallback.`);
+        const errMsg = data?.detail || data?.title || data?.error || `HTTP ${res.status}`;
+        onWarning(`Gemini Defense unavailable (${errMsg}). Used deterministic defense fallback.`);
         return fallback;
       }
       const d = data.decision as {
@@ -429,7 +453,7 @@ export async function requestDefenseTurn(
     }
   }
 
-  // Custom OpenAI-compatible ReAct Defense call (/api/agent/openai/defense)
+  // Custom OpenAI-compatible ReAct Defense call (/api/v1/ai/openai/defense)
   const endpoint = config.openaiEndpoint.trim();
   const model =
     config.openaiModel === "custom"
@@ -441,9 +465,13 @@ export async function requestDefenseTurn(
   }
 
   try {
-    const res = await fetch("/api/agent/openai/defense", {
+    const res = await fetch("/api/v1/ai/openai/defense", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json, application/problem+json",
+      },
       body: JSON.stringify({
         endpoint,
         model,
@@ -456,7 +484,8 @@ export async function requestDefenseTurn(
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      onWarning(`Defense Endpoint error (${data?.error || `HTTP ${res.status}`}). Used deterministic defense fallback.`);
+      const errMsg = data?.detail || data?.title || data?.error || `HTTP ${res.status}`;
+      onWarning(`Defense Endpoint error (${errMsg}). Used deterministic defense fallback.`);
       return fallback;
     }
     const data = await res.json();
