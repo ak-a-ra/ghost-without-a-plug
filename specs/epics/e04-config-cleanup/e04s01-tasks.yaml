@@ -1,7 +1,7 @@
 story_id: e04s01
 title: Env-configurable dev key + dependency cleanup
 spec: e04s01-config-cleanup.md
-status: in_progress
+status: passing
 bcps: 5
 delta: MODIFIED   # AUTH_DEV_KEY env var with current hardcoded value as fallback
 tasks:
@@ -9,7 +9,7 @@ tasks:
     description: "RED: failing test — keyManager reads AUTH_DEV_KEY; falls back to current hardcoded value when unset; /meta reflects configured key."
     verify: "npm test -- src/server/authMiddleware.test.ts"
     risk: P1
-    status: in_progress
+    status: passing
     allure:
       severity: high
       categories: ["Auth", "Security Review", "TDD Red"]
@@ -17,7 +17,7 @@ tasks:
     description: "GREEN: wire AUTH_DEV_KEY through src/server/authMiddleware.ts (env -> fallback); update .env.example."
     verify: "npm test -- src/server/authMiddleware.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Auth", "Security Review", "TDD Green"]
@@ -25,7 +25,7 @@ tasks:
     description: "Remove sharp from package.json; verify no imports; lockfile updates."
     verify: "! grep -n '\"sharp\"' package.json && ! grep -rn \"from 'sharp'\" src/ server.ts && npm test"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["Cleanup", "Dependencies"]
@@ -33,7 +33,7 @@ tasks:
     description: "Final preflight + coverage gate per SCOPE success criteria (>= 80% overall, >= 95% business logic)."
     verify: "npm run lint && npm test -- --coverage && npm run build"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Preflight", "Coverage Gate"]

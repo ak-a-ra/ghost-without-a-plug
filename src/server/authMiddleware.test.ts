@@ -202,4 +202,13 @@ describe("AUTH_DEV_KEY environment configuration (e04s01)", () => {
     expect(metaRes.status).toBe(200);
     expect(metaRes.body.defaultDevKey).toBe("lb_live_dev_session_master_005");
   });
+
+  it("masks short AUTH_DEV_KEY values without leaking prefix or suffix", async () => {
+    vi.stubEnv("AUTH_DEV_KEY", "shortkey");
+    vi.resetModules();
+
+    const { keyManager: shortKeyManager } = await import("./authMiddleware.ts");
+    const listed = shortKeyManager.listKeys().find((k) => k.id === "key_dev_default");
+    expect(listed?.maskedKey).toBe("••••••••");
+  });
 });
