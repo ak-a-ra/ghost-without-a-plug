@@ -17,6 +17,7 @@ import {
   resolveRegionId,
 } from "../sim/agentTools.ts";
 import { VALID_ACTION_TYPES, VALID_DEFENSE_ACTIONS } from "../sim/engine.ts";
+import type { ProblemDetails } from "../api/contracts.ts";
 import type {
   ActionType,
   AgentToolTraceStep,
@@ -205,14 +206,6 @@ async function withRetry<T>(
   try {
     return await fn();
   } catch (err) {
-    // Record failure for circuit breaker
-    geminiBreaker.recordFailure();
-
-    // If it's a timeout error, set statusCode 504
-    if (err instanceof Error && err.message.includes("timed out")) {
-      (err as Error & { statusCode?: number }).statusCode = 504;
-    }
-
     if (retries > 0) {
       const delay = Math.min(backoffMs, GEMINI_MAX_BACKOFF_MS);
       await new Promise((r) => setTimeout(r, delay));
@@ -232,22 +225,72 @@ async function generateContentWithTimeout(
   }
 ): Promise<import("@google/genai").GenerateContentResponse> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), GEMINI_REQUEST_TIMEOUT_MS);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+      const err = new Error("Gemini request timed out after 90s");
+      (err as Error & { statusCode?: number }).statusCode = 504;
+      reject(err);
+    }, GEMINI_REQUEST_TIMEOUT_MS);
+  });
 
   try {
-    // GoogleGenAI doesn't directly support AbortController,
-    // so we wrap the call and use Promise.race with a timeout
-    const callPromise = ai.models.generateContent(args);
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      const t = setTimeout(() => {
-        reject(new Error("Gemini request timed out after 90s"));
-      }, GEMINI_REQUEST_TIMEOUT_MS);
-      controller.signal.addEventListener("abort", () => clearTimeout(t));
+    const callPromise = ai.models.generateContent({
+      ...args,
+      config: {
+        ...args.config,
+        abortSignal: controller.signal,
+      },
     });
-
     return await Promise.race([callPromise, timeoutPromise]);
   } finally {
-    clearTimeout(timeoutId);
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+// ==== e02s01: Resilient Gemini Call (Breaker + Retry + Timeout) ====
+async function callGeminiWithResilience(
+  ai: GoogleGenAI,
+  args: {
+    model: string;
+    contents: Content[];
+    config: Record<string, unknown>;
+  }
+): Promise<import("@google/genai").GenerateContentResponse> {
+  if (!geminiBreaker.isAvailable()) {
+    const breakerStatus = geminiBreaker.getStatus();
+    const nextAttempt = breakerStatus.nextAttemptAt ?? Date.now() + GEMINI_BREAKER_COOLDOWN_MS;
+    const detail = `Gemini circuit breaker is ${breakerStatus.state}. Next attempt allowed at ${new Date(nextAttempt).toISOString()}`;
+    const err = new Error(detail) as Error & {
+      statusCode?: number;
+      breakerState?: string;
+      problemDetails?: ProblemDetails;
+    };
+    err.statusCode = 503;
+    err.breakerState = breakerStatus.state;
+    err.problemDetails = {
+      type: "https://logic-breach.dev/errors/service-unavailable",
+      title: "Gemini Service Unavailable",
+      status: 503,
+      detail,
+      instance: "/api/agent/gemini",
+      code: "SERVICE_UNAVAILABLE",
+      timestamp: new Date().toISOString(),
+    };
+    throw err;
+  }
+
+  try {
+    const response = await withRetry(() => generateContentWithTimeout(ai, args));
+    geminiBreaker.recordSuccess();
+    return response;
+  } catch (err) {
+    geminiBreaker.recordFailure();
+    throw err;
   }
 }
 
@@ -369,33 +412,15 @@ async function runGeminiReActLoop(params: {
   let latestText = "";
 
   for (let round = 0; round < MAX_REACT_ROUNDS; round += 1) {
-    // Check circuit breaker before each call
-    if (!geminiBreaker.isAvailable()) {
-      const breakerStatus = geminiBreaker.getStatus();
-      const nextAttempt = breakerStatus.nextAttemptAt ?? Date.now() + GEMINI_BREAKER_COOLDOWN_MS;
-      const err = new Error(
-        `Gemini circuit breaker is ${breakerStatus.state}. Next attempt allowed at ${new Date(nextAttempt).toISOString()}`
-      );
-      (err as Error & { statusCode?: number; breakerState?: string }).statusCode = 503;
-      (err as Error & { statusCode?: number; breakerState?: string }).breakerState = breakerStatus.state;
-      throw err;
-    }
-
-    const response = await withRetry(async () => {
-      // Wrap with timeout
-      return await generateContentWithTimeout(params.ai, {
-        model: params.model,
-        contents,
-        config: {
-          systemInstruction: params.systemInstruction,
-          thinkingConfig: { thinkingLevel: params.thinkingLevel },
-          tools: [{ functionDeclarations }],
-        },
-      });
+    const response = await callGeminiWithResilience(params.ai, {
+      model: params.model,
+      contents,
+      config: {
+        systemInstruction: params.systemInstruction,
+        thinkingConfig: { thinkingLevel: params.thinkingLevel },
+        tools: [{ functionDeclarations }],
+      },
     });
-
-    // Record success for circuit breaker
-    geminiBreaker.recordSuccess();
 
     if (response && typeof response === "object" && "text" in response && typeof response.text === "string") {
       latestText = response.text.trim();
@@ -527,17 +552,15 @@ async function runGeminiReActLoop(params: {
     ],
   });
 
-  const finalRes = await withRetry(async () => {
-    return await generateContentWithTimeout(params.ai, {
-      model: params.model,
-      contents,
-      config: {
-        systemInstruction: params.systemInstruction,
-        thinkingConfig: { thinkingLevel: params.thinkingLevel },
-        responseMimeType: "application/json",
-        responseSchema: finalSchema,
-      },
-    });
+  const finalRes = await callGeminiWithResilience(params.ai, {
+    model: params.model,
+    contents,
+    config: {
+      systemInstruction: params.systemInstruction,
+      thinkingConfig: { thinkingLevel: params.thinkingLevel },
+      responseMimeType: "application/json",
+      responseSchema: finalSchema,
+    },
   });
 
   const raw = (finalRes && typeof finalRes === "object" && "text" in finalRes ? finalRes.text ?? "" : "").trim();
