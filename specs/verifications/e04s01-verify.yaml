@@ -1,0 +1,72 @@
+story_id: e04s01
+release_scope:
+  - e01s01
+  - e01s02
+  - e01s03
+  - e01s04
+  - e02s01
+  - e03s01
+  - e03s02
+  - e03s03
+  - e04s01
+verified_at: "2026-12-06T11:55:00Z"
+verifier: verify-work
+phases:
+  smoke:
+    passed: true
+    command: "PORT=3105 AUTH_DEV_KEY=smoke_dev_key_999 npx tsx server.ts"
+    checks:
+      - "GET /api/v1/meta -> 200 (defaultDevKey: smoke_dev_key_999)"
+      - "GET /api/v1/ai/status (unauth) -> 401 MISSING_TOKEN ProblemDetails"
+      - "GET /api/v1/ai/status (Bearer smoke_dev_key_999) -> 200 { geminiConfigured: false }"
+      - "POST /api/v1/sim/sessions/default/tick (Bearer) -> 200 (month: 1)"
+  build:
+    passed: true
+    command: "npm run build"
+  typecheck:
+    passed: true
+    command: "npm run lint"
+  lint:
+    passed: true
+    command: "npm run lint"
+  tests:
+    passed: true
+    vitest_files: 19
+    vitest_tests: 247
+    engine_tests: 10
+    coverage:
+      overall_stmts: "98.30%"
+      overall_branch: "84.08%"
+      overall_funcs: "99.11%"
+      overall_lines: "98.91%"
+      server_stmts: "97.82%"
+      server_funcs: "98.88%"
+      server_lines: "98.52%"
+      services_stmts: "99.64%"
+      services_funcs: "100.00%"
+      services_lines: "100.00%"
+  security_review:
+    passed: true
+    report: "specs/security/REVIEW.md"
+    high_findings: 0
+  terminal_verdict:
+    command: "npm run lint && npx vitest run --coverage && npm run build && node --import tsx --test src/sim/engine.test.ts"
+    exit_code: 0
+    captured_at: "2026-12-06T11:55:00Z"
+    note: "Single contiguous run after final cleanup commit"
+  manual:
+    steps:
+      - step: "Cold-start Express server with AUTH_DEV_KEY override"
+        expected: "/api/v1/meta reports configured key and auth rejects unauthenticated /api/v1/ai/status"
+        actual: "200 /meta returned smoke_dev_key_999; 401 MISSING_TOKEN ProblemDetails returned without auth; 200 with Bearer token"
+        passed: true
+      - step: "Verify legacy /api/agent/* references and sharp dependency removed"
+        expected: "Zero /api/agent hits in src/ and server.ts; zero sharp references in package.json or imports"
+        actual: "Both grep checks returned zero matches"
+        passed: true
+      - step: "Verify plan consistency across all 4 epic capsules"
+        expected: "CRITICAL=0 HIGH=0 MED=0 on e01..e04"
+        actual: "All 4 capsules returned PASS (0 issues)"
+        passed: true
+  gaps:
+    closed: true
