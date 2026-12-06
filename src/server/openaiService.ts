@@ -1,6 +1,6 @@
 import {
-  ActorRole,
-  AgentToolSpec,
+  type ActorRole,
+  type AgentToolSpec,
   executeSimToolCall,
   getToolSpecsForRole,
   makeTraceStep,

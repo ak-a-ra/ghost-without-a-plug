@@ -1,15 +1,15 @@
 import {
-  Content,
-  FunctionDeclaration,
+  type Content,
+  type FunctionDeclaration,
   GoogleGenAI,
-  Part,
-  Schema,
+  type Part,
+  type Schema,
   ThinkingLevel,
   Type,
 } from "@google/genai";
 import {
-  ActorRole,
-  AgentToolSpec,
+  type ActorRole,
+  type AgentToolSpec,
   executeSimToolCall,
   getToolSpecsForRole,
   makeTraceStep,
@@ -109,11 +109,12 @@ function createGeminiClient(): GoogleGenAI | null {
 }
 
 // ==== e02s01: Circuit Breaker Implementation ====
-enum BreakerState {
-  CLOSED = "closed",
-  OPEN = "open",
-  HALF_OPEN = "half_open",
-}
+const BreakerState = {
+  CLOSED: "closed",
+  OPEN: "open",
+  HALF_OPEN: "half_open",
+} as const;
+type BreakerState = (typeof BreakerState)[keyof typeof BreakerState];
 
 interface CircuitBreakerConfig {
   failureThreshold: number;
@@ -132,7 +133,7 @@ const defaultBreakerConfig: CircuitBreakerConfig = {
 };
 
 class CircuitBreaker {
-  private state = BreakerState.CLOSED;
+  private state: BreakerState = BreakerState.CLOSED;
   private failureCount = 0;
   private lastFailureTime = 0;
   private readonly config: CircuitBreakerConfig;
