@@ -246,6 +246,16 @@ async function parseJsonSafe(res: Response): Promise<Record<string, unknown> | n
   }
 }
 
+async function extractErrorMessage(res: Response): Promise<string> {
+  const data = await parseJsonSafe(res);
+  return (
+    (typeof data?.detail === "string" && data.detail) ||
+    (typeof data?.title === "string" && data.title) ||
+    (typeof data?.error === "string" && data.error) ||
+    `HTTP ${res.status}`
+  );
+}
+
 function toProblemDetails(
   res: Response,
   data: Record<string, unknown> | null,
@@ -358,12 +368,7 @@ export async function requestAgentTurn(
         }),
       });
       if (!res.ok) {
-        const data = await parseJsonSafe(res);
-        const errMsg =
-          (typeof data?.detail === "string" && data.detail) ||
-          (typeof data?.title === "string" && data.title) ||
-          (typeof data?.error === "string" && data.error) ||
-          `HTTP ${res.status}`;
+        const errMsg = await extractErrorMessage(res);
         onWarning(`Gemini Agent unavailable (${errMsg}). Used deterministic strategic fallback.`);
         return fallback;
       }
@@ -428,12 +433,7 @@ export async function requestAgentTurn(
       }),
     });
     if (!res.ok) {
-      const data = await parseJsonSafe(res);
-      const errMsg =
-        (typeof data?.detail === "string" && data.detail) ||
-        (typeof data?.title === "string" && data.title) ||
-        (typeof data?.error === "string" && data.error) ||
-        `HTTP ${res.status}`;
+      const errMsg = await extractErrorMessage(res);
       onWarning(`Custom Endpoint error (${errMsg}). Used deterministic fallback.`);
       return fallback;
     }
@@ -503,12 +503,7 @@ export async function requestDefenseTurn(
         }),
       });
       if (!res.ok) {
-        const data = await parseJsonSafe(res);
-        const errMsg =
-          (typeof data?.detail === "string" && data.detail) ||
-          (typeof data?.title === "string" && data.title) ||
-          (typeof data?.error === "string" && data.error) ||
-          `HTTP ${res.status}`;
+        const errMsg = await extractErrorMessage(res);
         onWarning(`Gemini Defense unavailable (${errMsg}). Used deterministic defense fallback.`);
         return fallback;
       }
@@ -572,12 +567,7 @@ export async function requestDefenseTurn(
       }),
     });
     if (!res.ok) {
-      const data = await parseJsonSafe(res);
-      const errMsg =
-        (typeof data?.detail === "string" && data.detail) ||
-        (typeof data?.title === "string" && data.title) ||
-        (typeof data?.error === "string" && data.error) ||
-        `HTTP ${res.status}`;
+      const errMsg = await extractErrorMessage(res);
       onWarning(`Defense Endpoint error (${errMsg}). Used deterministic defense fallback.`);
       return fallback;
     }
@@ -615,7 +605,7 @@ export async function requestDefenseTurn(
 export async function fetchRestSession(
   sessionId = "default",
   token = DEFAULT_DEV_KEY
-): Promise<{ state: SimState; error?: ProblemDetails }> {
+): Promise<{ state: SimState | null; error?: ProblemDetails }> {
   const instance = `/api/v1/sim/sessions/${sessionId}`;
   try {
     const res = await fetch(`/api/v1/sim/sessions/${encodeURIComponent(sessionId)}`, {
@@ -626,12 +616,12 @@ export async function fetchRestSession(
     });
     const data = await parseJsonSafe(res);
     if (!res.ok) {
-      return { state: null as unknown as SimState, error: toProblemDetails(res, data, instance) };
+      return { state: null, error: toProblemDetails(res, data, instance) };
     }
-    return { state: data?.state as SimState };
+    return { state: (data?.state as SimState | undefined) ?? null };
   } catch (err: unknown) {
     return {
-      state: null as unknown as SimState,
+      state: null,
       error: networkProblem(err, "Fetch session failed", instance),
     };
   }
