@@ -1,14 +1,14 @@
 story_id: e01s03
 title: React component tests
 spec: e01s03-component-tests.md
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1
     description: "Add @testing-library/react + jsdom to vitest config; smoke test proves rendering stack works on Termux."
     verify: "npm test -- src/components/smoke.test.tsx"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Test Infrastructure"]
@@ -16,7 +16,7 @@ tasks:
     description: "WorldMapStage.test.tsx — sample-data render, empty state, layer toggles."
     verify: "npm test -- src/components/WorldMapStage.test.tsx"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["component", "UI"]
@@ -24,7 +24,7 @@ tasks:
     description: "BottomDock.test.tsx — turn log entries, empty log, panel switching."
     verify: "npm test -- src/components/BottomDock.test.tsx"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["component", "UI"]
@@ -32,7 +32,7 @@ tasks:
     description: "AgentConfigPanel.test.tsx — form render, edit + save flows."
     verify: "npm test -- src/components/AgentConfigPanel.test.tsx"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["component", "UI"]
@@ -40,7 +40,7 @@ tasks:
     description: "AuditLogsView / RoadmapView / ApiExplorerView render with sample data."
     verify: "npm test -- src/components"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["component", "UI"]
@@ -48,7 +48,7 @@ tasks:
     description: "Preflight green."
     verify: "npm run lint && npm test && npm run build"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Preflight"]

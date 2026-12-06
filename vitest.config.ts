@@ -3,6 +3,11 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
+    // globals:true also enables @testing-library/react auto-cleanup between
+    // component tests (it registers a global afterEach).
+    globals: true,
+    // Component tests opt into jsdom via the `// @vitest-environment jsdom`
+    // per-file pragma (environmentMatchGlobs was removed in vitest 3+).
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     // src/sim/engine.test.ts uses the Node built-in runner (node:test) per
     // AGENTS.md; vitest owns only vitest-style suites.
