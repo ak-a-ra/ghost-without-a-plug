@@ -9,7 +9,8 @@
     "build": "vite build",
     "lint": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepare": "node -e \"const fs=require('fs'),cp=require('child_process');if(fs.existsSync('node_modules/bigpowers/bin/setup.js'))cp.execFileSync(process.execPath,['node_modules/bigpowers/bin/setup.js','--yes','--local','--tools=antigravity'],{stdio:'inherit'})\""
   },
   "dependencies": {
     "@google/genai": "^3.7.0",
@@ -40,6 +41,7 @@
     "@testing-library/react": "^16.3.3",
     "@types/supertest": "^7.2.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "bigpowers": "^2.96.4",
     "jsdom": "^31.0.1",
     "supertest": "^7.3.2",
     "vitest": "^5.1.2"

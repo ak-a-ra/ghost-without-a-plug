@@ -2,8 +2,7 @@
   "version": "2.96.4",
   "scope": "local",
   "tools": [
-    "antigravity",
-    "claude"
+    "antigravity"
   ],
-  "installed_at": "2026-12-04T03:52:52.720Z"
+  "installed_at": "2026-12-06T15:15:09.630Z"
 }
