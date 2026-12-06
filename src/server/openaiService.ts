@@ -566,3 +566,33 @@ export async function runOpenAiReActTurn(req: OpenAiReActRequest): Promise<{
     toolTrace,
   };
 }
+
+export async function runOpenAiCompletion(params: {
+  endpoint: string;
+  model: string;
+  apiKey?: string;
+  systemPrompt?: string;
+  userPrompt: string;
+}): Promise<{ content: string }> {
+  const targetUrl = validateOpenAiEndpointUrl(params.endpoint);
+  const { message } = await callOpenAiChat({
+    targetUrl,
+    apiKey: params.apiKey,
+    model: params.model,
+    messages: [
+      {
+        role: "system",
+        content: typeof params.systemPrompt === "string" ? params.systemPrompt : "",
+      },
+      { role: "user", content: params.userPrompt },
+    ],
+  });
+
+  if (!message.content || typeof message.content !== "string") {
+    const err = new Error("Upstream endpoint returned empty message content.");
+    (err as Error & { statusCode?: number }).statusCode = 502;
+    throw err;
+  }
+
+  return { content: message.content.trim() };
+}

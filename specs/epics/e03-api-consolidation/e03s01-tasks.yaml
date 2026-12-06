@@ -1,7 +1,7 @@
 story_id: e03s01
 title: v1 routes for AI turn + defense endpoints
 spec: e03s01-v1-ai-routes.md
-status: failing
+status: passing
 bcps: 5
 delta: ADDED   # new /api/v1/ai/* routes wrapping existing gemini/openai services
 tasks:
@@ -9,7 +9,7 @@ tasks:
     description: "RED: failing supertest tests — /api/v1/ai/gemini/{turn,defense}, /api/v1/ai/openai/{turn,defense}, /api/v1/ai/openai, /api/v1/ai/status exist; require Bearer auth; rate-limited; delegate to mocked services; ProblemDetails on error."
     verify: "npm test -- src/server/v1Router.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["Server API", "Security Review", "TDD Red"]
@@ -17,7 +17,7 @@ tasks:
     description: "GREEN: add AI routes to v1Router.ts moving handlers from server.ts /api/agent/*; legacy routes untouched."
     verify: "npm test -- src/server/v1Router.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["Server API", "TDD Green"]
@@ -25,7 +25,7 @@ tasks:
     description: "Regression: legacy /api/agent/* handlers still respond."
     verify: "npm test -- src/server"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Regression Guard"]
@@ -33,7 +33,7 @@ tasks:
     description: "Preflight green."
     verify: "npm run lint && npm test && npm run build"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Preflight"]

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { createInitialSimState } from "../sim/engine.ts";
 import type { SimState } from "../types/sim.ts";
-import { parseOpenAiResponsePayload, runOpenAiReActTurn } from "./openaiService.ts";
+import { parseOpenAiResponsePayload, runOpenAiCompletion, runOpenAiReActTurn } from "./openaiService.ts";
 
 let fetchCalls: Array<{ url: string; init?: RequestInit }> = [];
 let scriptedBodies: Array<{ ok: boolean; status?: number; text: string } | Error> = [];
@@ -153,6 +153,37 @@ describe("openaiService — e01s04 ReAct turn fallback branches", () => {
     await expect(runOpenAiReActTurn(BASE({ role: "defense" }))).rejects.toMatchObject({
       statusCode: 502,
       message: /gateway exploded/,
+    });
+  });
+
+  it("runOpenAiCompletion trims valid completion content and rejects empty content with 502", async () => {
+    scriptedBodies = [
+      chat("  trimmed output  "),
+      {
+        ok: true,
+        status: 200,
+        text: JSON.stringify({ choices: [{ message: { role: "assistant", content: null } }] }),
+      },
+    ];
+
+    const res = await runOpenAiCompletion({
+      endpoint: "https://api.openai.com/v1",
+      model: "gpt-4o",
+      apiKey: "sk-test",
+      systemPrompt: "sys",
+      userPrompt: "hi",
+    });
+    expect(res).toEqual({ content: "trimmed output" });
+
+    await expect(
+      runOpenAiCompletion({
+        endpoint: "https://api.openai.com/v1",
+        model: "gpt-4o",
+        userPrompt: "hi",
+      })
+    ).rejects.toMatchObject({
+      statusCode: 502,
+      message: /empty message content/i,
     });
   });
 });
