@@ -16,6 +16,8 @@ type MockResponse = {
   text?: string;
   functionCalls?: Array<{ name: string; args?: Record<string, unknown>; id?: string }>;
   candidates?: Array<{ content?: unknown }>;
+  __hang?: boolean;
+  __error?: Error & { statusCode?: number };
 };
 
 let scriptedResponses: MockResponse[] = [];
@@ -43,6 +45,14 @@ vi.mock("@google/genai", async () => {
         generateContentCalls.push(args);
         const next = scriptedResponses.shift();
         if (!next) throw new Error("mock exhausted: no scripted response");
+        if (next.__hang) {
+          return await new Promise<MockResponse>(() => {
+            // intentionally never resolves to exercise timeout
+          });
+        }
+        if (next.__error) {
+          throw next.__error;
+        }
         return next;
       }),
     };
@@ -52,6 +62,7 @@ vi.mock("@google/genai", async () => {
 });
 
 import {
+  GEMINI_REQUEST_TIMEOUT_MS,
   isGeminiConfigured,
   runGeminiAgentTurn,
   runGeminiDefenseTurn,
@@ -69,6 +80,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   delete process.env.GEMINI_API_KEY;
   vi.restoreAllMocks();
 });
@@ -458,32 +470,229 @@ describe("geminiService — e01s04 branch additions", () => {
   });
 
   it("recovers from a transient generateContent failure via the retry path", async () => {
+    vi.useFakeTimers();
     // First shift returns null → mock throws → withRetry sleeps and retries.
     scriptedResponses = [null, jsonCommitResponse('{"targetCountryId":"840","reasoning":"retry ok"}')] as unknown as MockResponse[];
 
-    const result = await runGeminiAgentTurn({
+    const promise = runGeminiAgentTurn({
       systemInstruction: "sys",
       goal: "g",
       simulationJson: SIM_JSON,
       simState,
     });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const result = await promise;
 
     expect(result.targetCountryId).toBe("840");
     expect(generateContentCalls).toHaveLength(2);
   });
 
   it("rethrows after the retry budget is exhausted", async () => {
+    vi.useFakeTimers();
     scriptedResponses = [null] as unknown as MockResponse[];
 
-    await expect(
-      runGeminiAgentTurn({
-        systemInstruction: "sys",
-        goal: "g",
-        simulationJson: SIM_JSON,
-        simState,
-      })
-    ).rejects.toThrow(/mock exhausted/i);
+    const outcome = runGeminiAgentTurn({
+      systemInstruction: "sys",
+      goal: "g",
+      simulationJson: SIM_JSON,
+      simState,
+    }).then(
+      () => {
+        throw new Error("Expected rejection");
+      },
+      (err) => err as Error
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    const err = await outcome;
+    expect(err.message).toMatch(/mock exhausted/i);
     // initial + 3 retries (GEMINI_MAX_RETRIES = 3)
     expect(generateContentCalls).toHaveLength(4);
+  });
+});
+
+describe("geminiService — e02s01 timeout, backoff, and circuit breaker", () => {
+  it("aborts a hung Gemini call at 90s timeout and passes an AbortSignal", async () => {
+    vi.useFakeTimers();
+    expect(GEMINI_REQUEST_TIMEOUT_MS).toBe(90_000);
+    // First call hangs 90s and times out; second succeeds immediately on retry
+    scriptedResponses = [
+      { __hang: true },
+      jsonCommitResponse('{"targetCountryId":"840","actionType":"seize_grid","reasoning":"recovered after timeout"}'),
+    ];
+
+    const promise = runGeminiAgentTurn({
+      systemInstruction: "sys",
+      goal: "g",
+      simulationJson: SIM_JSON,
+      simState,
+    });
+
+    await vi.advanceTimersByTimeAsync(89_999);
+    expect(generateContentCalls).toHaveLength(1);
+    const signal = generateContentCalls[0].config.abortSignal as AbortSignal | undefined;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal?.aborted).toBe(false);
+
+    // At 90_000ms first call aborts; +600ms backoff triggers retry which succeeds
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(600);
+
+    const result = await promise;
+    expect(result.targetCountryId).toBe("840");
+    expect(generateContentCalls).toHaveLength(2);
+  });
+
+  it("fails with statusCode 504 when all attempts time out at 90s", async () => {
+    vi.useFakeTimers();
+    scriptedResponses = [{ __hang: true }, { __hang: true }, { __hang: true }, { __hang: true }];
+
+    const outcome = runGeminiAgentTurn({
+      systemInstruction: "sys",
+      goal: "g",
+      simulationJson: SIM_JSON,
+      simState,
+    }).then(
+      () => {
+        throw new Error("Expected timeout rejection");
+      },
+      (err) => err as Error & { statusCode?: number }
+    );
+
+    await vi.advanceTimersByTimeAsync(370_000);
+    const err = await outcome;
+    expect(err.statusCode).toBe(504);
+    expect(err.message).toMatch(/timed out/i);
+    expect(generateContentCalls).toHaveLength(4);
+  });
+
+  it("retries transient failures with exponential backoff (600ms -> 1200ms -> 2400ms)", async () => {
+    vi.useFakeTimers();
+    const transient = Object.assign(new Error("429 rate limited"), { statusCode: 429 });
+    scriptedResponses = [
+      { __error: transient },
+      { __error: transient },
+      { __error: transient },
+      jsonCommitResponse('{"targetCountryId":"528","actionType":"secure_euv","reasoning":"ok on 4th"}'),
+    ];
+
+    const promise = runGeminiAgentTurn({
+      systemInstruction: "sys",
+      goal: "g",
+      simulationJson: SIM_JSON,
+      simState,
+    });
+
+    // Initial call happens immediately
+    await Promise.resolve();
+    expect(generateContentCalls).toHaveLength(1);
+
+    // Retry 1 after 600ms
+    await vi.advanceTimersByTimeAsync(599);
+    expect(generateContentCalls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(generateContentCalls).toHaveLength(2);
+
+    // Retry 2 after 1200ms
+    await vi.advanceTimersByTimeAsync(1199);
+    expect(generateContentCalls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(generateContentCalls).toHaveLength(3);
+
+    // Retry 3 after 2400ms
+    await vi.advanceTimersByTimeAsync(2399);
+    expect(generateContentCalls).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(generateContentCalls).toHaveLength(4);
+
+    const result = await promise;
+    expect(result.targetCountryId).toBe("528");
+  });
+
+  it("does not open the circuit breaker on a single failed turn, opens after 3 consecutive failed turns with 503 ProblemDetails, and half-opens after 30s cooldown", async () => {
+    vi.useFakeTimers();
+    const outageErr = Object.assign(new Error("503 upstream down"), { statusCode: 503 });
+
+    // Turn 1 fails (exhausts 4 attempts) — must NOT trip breaker (threshold is 3 turns)
+    scriptedResponses = [{ __error: outageErr }, { __error: outageErr }, { __error: outageErr }, { __error: outageErr }];
+    const t1 = runGeminiAgentTurn({ systemInstruction: "sys", goal: "g", simulationJson: SIM_JSON, simState }).then(
+      () => null,
+      (e) => e as Error
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await t1)?.message).toMatch(/503 upstream down/);
+
+    // A succeeding turn immediately after 1 failure must NOT be blocked and resets failure count
+    scriptedResponses = [jsonCommitResponse('{"targetCountryId":"840","actionType":"seize_grid","reasoning":"still closed"}')];
+    const recoveredEarly = await runGeminiAgentTurn({ systemInstruction: "sys", goal: "g", simulationJson: SIM_JSON, simState });
+    expect(recoveredEarly.targetCountryId).toBe("840");
+
+    // Now fail 3 consecutive turns
+    for (let i = 0; i < 3; i += 1) {
+      scriptedResponses = [{ __error: outageErr }, { __error: outageErr }, { __error: outageErr }, { __error: outageErr }];
+      const outcome = runGeminiAgentTurn({ systemInstruction: "sys", goal: "g", simulationJson: SIM_JSON, simState }).then(
+        () => null,
+        (e) => e as Error
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((await outcome)?.message).toMatch(/503 upstream down/);
+    }
+
+    // 4th turn while breaker is OPEN short-circuits with 0 SDK calls and 503 ProblemDetails
+    const callsBeforeOpen = generateContentCalls.length;
+    scriptedResponses = [jsonCommitResponse('{"targetCountryId":"840","actionType":"seize_grid","reasoning":"should not run"}')];
+    await expect(
+      runGeminiAgentTurn({ systemInstruction: "sys", goal: "g", simulationJson: SIM_JSON, simState })
+    ).rejects.toMatchObject({
+      statusCode: 503,
+      breakerState: "open",
+      problemDetails: {
+        status: 503,
+        title: expect.stringMatching(/unavailable/i),
+        code: expect.any(String),
+        detail: expect.stringMatching(/circuit breaker/i),
+        type: expect.stringMatching(/^https:\/\/logic-breach\.dev\/errors\//),
+      },
+    });
+    expect(generateContentCalls).toHaveLength(callsBeforeOpen);
+
+    // Advance 30s cooldown -> half-open probe is allowed and closes breaker on success
+    await vi.advanceTimersByTimeAsync(30_000);
+    const probeResult = await runGeminiAgentTurn({ systemInstruction: "sys", goal: "g", simulationJson: SIM_JSON, simState });
+    expect(probeResult.targetCountryId).toBe("840");
+    expect(generateContentCalls).toHaveLength(callsBeforeOpen + 1);
+  });
+
+  it("re-opens the circuit breaker if a half-open probe fails", async () => {
+    vi.useFakeTimers();
+    const outageErr = Object.assign(new Error("503 still down"), { statusCode: 503 });
+
+    // Trip breaker with 3 consecutive failures
+    for (let i = 0; i < 3; i += 1) {
+      scriptedResponses = [{ __error: outageErr }, { __error: outageErr }, { __error: outageErr }, { __error: outageErr }];
+      const outcome = runGeminiAgentTurn({ systemInstruction: "sys", goal: "g", simulationJson: SIM_JSON, simState }).then(
+        () => null,
+        (e) => e as Error
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((await outcome)?.message).toMatch(/503 still down/);
+    }
+
+    // Wait 30s cooldown -> half-open probe runs and fails
+    await vi.advanceTimersByTimeAsync(30_000);
+    scriptedResponses = [{ __error: outageErr }, { __error: outageErr }, { __error: outageErr }, { __error: outageErr }];
+    const probe = runGeminiAgentTurn({ systemInstruction: "sys", goal: "g", simulationJson: SIM_JSON, simState }).then(
+      () => null,
+      (e) => e as Error
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await probe)?.message).toMatch(/503 still down/);
+
+    // Immediately re-opened: next call short-circuits with 503
+    const callsAfterFailedProbe = generateContentCalls.length;
+    await expect(
+      runGeminiAgentTurn({ systemInstruction: "sys", goal: "g", simulationJson: SIM_JSON, simState })
+    ).rejects.toMatchObject({ statusCode: 503, breakerState: "open" });
+    expect(generateContentCalls).toHaveLength(callsAfterFailedProbe);
   });
 });
