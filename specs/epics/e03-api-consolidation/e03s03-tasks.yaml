@@ -1,7 +1,7 @@
 story_id: e03s03
 title: Error visibility — no silent swallowing
 spec: e03s03-error-visibility.md
-status: failing
+status: in_progress
 bcps: 3
 delta: MODIFIED   # .catch(() => {}) -> surfaced ProblemDetails visible in UI
 tasks:
@@ -9,7 +9,7 @@ tasks:
     description: "RED: failing tests — AI/session calls reject with parsed ProblemDetails; no silent catches on non-trivial calls."
     verify: "npm test -- src/services/agentClient.test.ts"
     risk: P1
-    status: failing
+    status: in_progress
     allure:
       severity: high
       categories: ["Client API", "TDD Red"]

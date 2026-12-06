@@ -95,4 +95,20 @@ describe("BottomDock", () => {
     expect(badges.length).toBe(1);
     expect(badges[0].textContent).toBe("Gemini · low");
   });
+
+  it("surfaces warning/ProblemDetails notices visibly on the default inspector tab and feed tab", () => {
+    const warnEntry: AuditLogEntry = {
+      ...ENTRY,
+      id: "evt-warn",
+      actor: "API Sync",
+      style: "warn",
+      target: "-",
+      actionTag: "sync_error",
+      text: "Session tick failed (HTTP 503): circuit breaker open",
+    };
+    renderDock([warnEntry]);
+    // Visible immediately on the default inspector tab without switching tabs:
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(screen.getByText(/Session tick failed \(HTTP 503\)/)).toBeTruthy();
+  });
 });

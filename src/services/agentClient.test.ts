@@ -260,16 +260,30 @@ describe("fetchServerAgentStatus", () => {
     );
   });
 
-  it("returns unconfigured on a non-2xx response", async () => {
-    stubFetch(async () => jsonRes({ geminiConfigured: false }, false, 503));
-    await expect(fetchServerAgentStatus()).resolves.toEqual({ geminiConfigured: false });
+  it("logs and returns ProblemDetails error on a non-2xx response", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubFetch(async () =>
+      jsonRes({ status: 503, title: "Service Unavailable", detail: "key missing" }, false, 503)
+    );
+    const res = await fetchServerAgentStatus();
+    expect(res.geminiConfigured).toBe(false);
+    expect(res.error).toMatchObject({ status: 503, detail: "key missing" });
+    expect(warnSpy).toHaveBeenCalled();
   });
 
-  it("returns unconfigured when fetch throws", async () => {
+  it("logs and returns network ProblemDetails when fetch throws", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     stubFetch(async () => {
       throw new Error("offline");
     });
-    await expect(fetchServerAgentStatus()).resolves.toEqual({ geminiConfigured: false });
+    const res = await fetchServerAgentStatus();
+    expect(res.geminiConfigured).toBe(false);
+    expect(res.error).toMatchObject({
+      type: "https://logic-breach.dev/errors/network-error",
+      status: 500,
+      detail: "offline",
+    });
+    expect(warnSpy).toHaveBeenCalled();
   });
 });
 
@@ -546,14 +560,14 @@ describe("requestDefenseTurn", () => {
     expect(warnings[0]).toContain("Defense Endpoint error");
   });
 
-  it("openai fetch throw falls back without a warning", async () => {
+  it("openai fetch throw warns and falls back (never silent)", async () => {
     const warnings: string[] = [];
     stubFetch(async () => {
       throw new Error("dns fail");
     });
     const d = await requestDefenseTurn(sim(), aiMove, { ...CONFIG, engineMode: "openai" }, (m) => warnings.push(m));
     expect(d.source).toBe("fallback");
-    expect(warnings).toHaveLength(0);
+    expect(warnings[0]).toContain("Defense Endpoint unreachable (dns fail)");
   });
 });
 
@@ -617,13 +631,36 @@ describe("REST session helpers", () => {
     expect(r.message).toBe("Action rejected by simulation rule");
   });
 
-  it("executeRestAction returns the error message on fetch throw", async () => {
+  it("executeRestAction returns the error message and network ProblemDetails on fetch throw", async () => {
     stubFetch(async () => {
       throw new Error("timeout");
     });
     const r = await executeRestAction("s1", { role: "ai", action: "seize_grid", targetRegion: "528" });
     expect(r.success).toBe(false);
     expect(r.message).toBe("timeout");
+    expect(r.error).toMatchObject({
+      type: "https://logic-breach.dev/errors/network-error",
+      status: 500,
+      detail: "timeout",
+      instance: "/api/v1/sim/sessions/s1/actions",
+    });
+  });
+
+  it("REST helpers synthesize ProblemDetails on non-JSON 502 responses", async () => {
+    stubFetch(
+      async () =>
+        new Response("Bad Gateway", {
+          status: 502,
+          statusText: "Bad Gateway",
+          headers: { "Content-Type": "text/plain" },
+        })
+    );
+    const r = await advanceRestMonth("s1", 1);
+    expect(r.error).toMatchObject({
+      status: 502,
+      title: "Bad Gateway",
+      instance: "/api/v1/sim/sessions/s1/tick",
+    });
   });
 
   it("advanceRestMonth returns state + summary on 200", async () => {
