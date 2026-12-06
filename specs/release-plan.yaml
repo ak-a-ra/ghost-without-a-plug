@@ -3,11 +3,11 @@
 # WSJF ordering encodes the tests-first constraint from SCOPE constraints.
 
 release:
-  version: "1.1.0"
-  codename: "Production Hardening"
-  status: planning
+  version: "1.1.1"
+  codename: "Bug Remediation"
+  status: in_progress
   semantic_release: true
-  bump_hint: minor
+  bump_hint: patch
 
 epics:
   - id: e01
@@ -26,3 +26,7 @@ epics:
     title: Configuration Cleanup
     wsjf: 3.0
     capsule_dir: epics/e04-config-cleanup
+  - id: e05
+    title: Network Guardrail and Turn Sync Remediation
+    wsjf: 8.5
+    capsule_dir: epics/e05-bug-remediation

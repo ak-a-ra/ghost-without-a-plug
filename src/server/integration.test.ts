@@ -104,8 +104,8 @@ describe("integration — supertest full cycle (v1Router + sessionStore + engine
       targetRegion: "528",
       idempotencyKey: "int-ic-1",
     });
-    // The action is applied and audited; an action does not advance time.
-    expect([200, 409]).toContain(actionRes.status);
+    // The action is applied and audited (whether succeeded or blocked); an action does not advance time.
+    expect(actionRes.status).toBe(200);
     expect(actionRes.body.actionTaken).toMatchObject({
       role: "ai",
       action: "seize_grid",
@@ -113,6 +113,19 @@ describe("integration — supertest full cycle (v1Router + sessionStore + engine
     });
     expect(actionRes.body.month).toBe(0);
     expect(typeof actionRes.body.auditEntry.msg).toBe("string");
+    expect(actionRes.body.state).toBeDefined();
+
+    // story: e05s02 — Physics-blocked move returns 200 with outcome 'blocked' and matches /logs.
+    const blockedRes = await auth(request(app).post(`/api/v1/sim/sessions/${id}/actions`)).send({
+      role: "ai",
+      action: "secure_euv",
+      targetRegion: "528",
+    });
+    expect(blockedRes.status).toBe(200);
+    expect(blockedRes.body.success).toBe(false);
+    expect(blockedRes.body.outcome).toBe("blocked");
+    expect(blockedRes.body.state).toBeDefined();
+    expect(blockedRes.body.auditEntry.msg).toContain("AGENT BLOCKED");
 
     // Idempotent replay of the same key returns without double-applying.
     const replay = await auth(request(app).post(`/api/v1/sim/sessions/${id}/actions`)).send({

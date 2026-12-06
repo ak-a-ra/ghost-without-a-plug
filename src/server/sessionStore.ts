@@ -166,11 +166,14 @@ class SessionStore {
     return this.sessions.delete(id);
   }
 
+  // story: e05s02
   public executeAction(
     id: string,
     req: ExecuteActionRequest
   ): {
     success: boolean;
+    outcome?: "succeeded" | "blocked";
+    mutated?: boolean;
     message: string;
     state: SimState;
     auditEntry: SimLogEntry;
@@ -182,8 +185,11 @@ class SessionStore {
 
     if (req.idempotencyKey && session.processedIdempotencyKeys.has(req.idempotencyKey)) {
       const lastEntry = session.turnHistory[session.turnHistory.length - 1];
+      const wasBlocked = Boolean(lastEntry?.msg?.includes("AGENT BLOCKED"));
       return {
-        success: true,
+        success: !wasBlocked,
+        outcome: wasBlocked ? "blocked" : "succeeded",
+        mutated: false,
         message: "Idempotent replay: action previously processed.",
         state: session.state,
         auditEntry: lastEntry,
@@ -234,6 +240,8 @@ class SessionStore {
 
     return {
       success,
+      outcome: success ? "succeeded" : "blocked",
+      mutated: true,
       message,
       state: session.state,
       auditEntry,

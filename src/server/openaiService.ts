@@ -1,3 +1,5 @@
+import dns from "node:dns/promises";
+import net from "node:net";
 import {
   type ActorRole,
   type AgentToolSpec,
@@ -47,33 +49,158 @@ interface OpenAiMessage {
   tool_call_id?: string;
 }
 
+function makeEndpointError(message: string, statusCode: number): Error {
+  const err = new Error(message);
+  (err as Error & { statusCode?: number }).statusCode = statusCode;
+  return err;
+}
+
+function normalizeHost(rawHostname: string): string {
+  const unbracketed = rawHostname.replace(/^\[|\]$/g, "");
+  const withoutZone = unbracketed.split("%")[0] ?? unbracketed;
+  return withoutZone.replace(/\.+$/, "").toLowerCase();
+}
+
+function parseIpv4Int(ip: string): number | null {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const octet = Number(part);
+    if (octet < 0 || octet > 255) return null;
+    value = (value * 256 + octet) >>> 0;
+  }
+  return value;
+}
+
+function isDisallowedIpv4Int(n: number): boolean {
+  const firstOctet = n >>> 24;
+  if (firstOctet === 0 || firstOctet === 10 || firstOctet === 127) return true;
+  if ((n >>> 16) === 0xa9fe) return true; // 169.254.0.0/16 link-local & metadata
+  if ((n >>> 16) === 0xc0a8) return true; // 192.168.0.0/16 RFC1918
+  if (((n & 0xfff00000) >>> 0) === 0xac100000) return true; // 172.16.0.0/12 RFC1918
+  if (((n & 0xffc00000) >>> 0) === 0x64400000) return true; // 100.64.0.0/10 CGNAT
+  if ((n >>> 8) === 0xc00000 || (n >>> 8) === 0xc00002) return true; // 192.0.0/24, 192.0.2/24
+  if (((n & 0xfffe0000) >>> 0) === 0xc6120000) return true; // 198.18.0.0/15 benchmarking
+  if ((n >>> 8) === 0xc63364 || (n >>> 8) === 0xcb0071) return true; // TEST-NET-2 & TEST-NET-3
+  return (n >>> 28) >= 14; // 224.0.0.0/4 multicast & 240.0.0.0/4 reserved/broadcast
+}
+
+function parseIpv6Hextets(raw: string): number[] | null {
+  const ip = normalizeHost(raw);
+  const doubleColonParts = ip.split("::");
+  if (doubleColonParts.length > 2) return null;
+
+  const parseSegmentList = (segment: string): number[] | null => {
+    if (!segment) return [];
+    const tokens = segment.split(":");
+    const hextets: number[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i];
+      if (tok.includes(".")) {
+        if (i !== tokens.length - 1) return null;
+        const ipv4 = parseIpv4Int(tok);
+        if (ipv4 === null) return null;
+        hextets.push((ipv4 >>> 16) & 0xffff, ipv4 & 0xffff);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/i.test(tok)) return null;
+        hextets.push(Number.parseInt(tok, 16));
+      }
+    }
+    return hextets;
+  };
+
+  const head = parseSegmentList(doubleColonParts[0] ?? "");
+  if (!head) return null;
+  if (doubleColonParts.length === 1) return head.length === 8 ? head : null;
+
+  const tail = parseSegmentList(doubleColonParts[1] ?? "");
+  if (!tail || head.length + tail.length > 7) return null;
+  const zeroPad = new Array<number>(8 - head.length - tail.length).fill(0);
+  return [...head, ...zeroPad, ...tail];
+}
+
+function isDisallowedIpv6(ip: string): boolean {
+  const h = parseIpv6Hextets(ip);
+  if (!h) return true;
+  const isZeroPrefix5 = h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0;
+  if (isZeroPrefix5 && h[5] === 0) {
+    if (h[6] === 0 && (h[7] === 0 || h[7] === 1)) return true; // :: and ::1
+    const compatV4 = ((h[6] << 16) | h[7]) >>> 0;
+    return isDisallowedIpv4Int(compatV4);
+  }
+  if (isZeroPrefix5 && h[5] === 0xffff) {
+    const mappedV4 = ((h[6] << 16) | h[7]) >>> 0;
+    return isDisallowedIpv4Int(mappedV4);
+  }
+  if ((h[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+  if ((h[0] & 0xffc0) === 0xfe80 || (h[0] & 0xffc0) === 0xfec0) return true; // link-local / site-local
+  if ((h[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  return h[0] === 0x0064 && h[1] === 0xff9b; // NAT64 prefixes
+}
+
+function isDisallowedHostOrIp(rawHost: string): boolean {
+  const host = normalizeHost(rawHost);
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "metadata" ||
+    host === "metadata.google.internal" ||
+    host.endsWith(".internal") ||
+    host.endsWith(".local")
+  ) {
+    return true;
+  }
+  const ipFamily = net.isIP(host);
+  if (ipFamily === 4) {
+    const ipv4 = parseIpv4Int(host);
+    return ipv4 === null || isDisallowedIpv4Int(ipv4);
+  }
+  if (ipFamily === 6) return isDisallowedIpv6(host);
+  return false;
+}
+
+// story: e05s01
 export function validateOpenAiEndpointUrl(endpoint: string): string {
   let parsedUrl: URL;
   try {
     parsedUrl = new URL(endpoint.trim());
   } catch {
-    const err = new Error("Invalid endpoint URL.");
-    (err as Error & { statusCode?: number }).statusCode = 400;
-    throw err;
+    throw makeEndpointError("Invalid endpoint URL.", 400);
   }
 
   if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
-    const err = new Error("Endpoint must use http:// or https://.");
-    (err as Error & { statusCode?: number }).statusCode = 400;
-    throw err;
+    throw makeEndpointError("Endpoint must use http:// or https://.", 400);
   }
 
-  if (
-    parsedUrl.hostname === "169.254.169.254" ||
-    parsedUrl.hostname === "metadata.google.internal"
-  ) {
-    const err = new Error("Disallowed endpoint host.");
-    (err as Error & { statusCode?: number }).statusCode = 403;
-    throw err;
+  if (isDisallowedHostOrIp(parsedUrl.hostname)) {
+    throw makeEndpointError("Disallowed endpoint host.", 403);
   }
 
   const clean = endpoint.trim().replace(/\/+$/, "");
   return clean.endsWith("/chat/completions") ? clean : `${clean}/chat/completions`;
+}
+
+// story: e05s01
+export async function resolveAndValidateOpenAiEndpointUrl(endpoint: string): Promise<string> {
+  const targetUrl = validateOpenAiEndpointUrl(endpoint);
+  const host = normalizeHost(new URL(targetUrl).hostname);
+  if (net.isIP(host) !== 0) return targetUrl;
+
+  try {
+    const records = await dns.lookup(host, { all: true });
+    for (const record of records) {
+      if (isDisallowedHostOrIp(record.address)) {
+        throw makeEndpointError("Endpoint host resolved to a disallowed internal address.", 403);
+      }
+    }
+  } catch (err: unknown) {
+    if ((err as { statusCode?: number } | null)?.statusCode === 403) throw err;
+    // Unresolvable host errors fall through to fetch() or mock transport in tests
+  }
+  return targetUrl;
 }
 
 function toOpenAiTools(specs: AgentToolSpec[]) {
@@ -301,8 +428,13 @@ async function callOpenAiChat(params: {
       method: "POST",
       headers,
       signal: controller.signal,
+      redirect: "error",
       body: JSON.stringify(body),
     });
+
+    if (upstream.status >= 300 && upstream.status < 400) {
+      throw makeEndpointError("Upstream endpoint HTTP redirects are disallowed.", 403);
+    }
 
     const rawText = await upstream.text();
     if (!upstream.ok) {
@@ -355,7 +487,7 @@ export async function runOpenAiReActTurn(req: OpenAiReActRequest): Promise<{
   reasoning: string;
   toolTrace: AgentToolTraceStep[];
 }> {
-  const targetUrl = validateOpenAiEndpointUrl(req.endpoint);
+  const targetUrl = await resolveAndValidateOpenAiEndpointUrl(req.endpoint);
   const sim = normalizeSimStateInput(req.simState, req.simulationJson);
   const tools = toOpenAiTools(getToolSpecsForRole(req.role));
   const toolTrace: AgentToolTraceStep[] = [];
@@ -574,7 +706,7 @@ export async function runOpenAiCompletion(params: {
   systemPrompt?: string;
   userPrompt: string;
 }): Promise<{ content: string }> {
-  const targetUrl = validateOpenAiEndpointUrl(params.endpoint);
+  const targetUrl = await resolveAndValidateOpenAiEndpointUrl(params.endpoint);
   const { message } = await callOpenAiChat({
     targetUrl,
     apiKey: params.apiKey,

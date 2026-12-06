@@ -23,5 +23,10 @@ epics:
     status: done
     stories:
       e04s01: passing
+  - id: e05-bug-remediation
+    status: done
+    stories:
+      e05s01: passing
+      e05s02: passing
 verification_evidence: specs/verifications/e04s01-verify.yaml
 security_review: specs/security/REVIEW.md

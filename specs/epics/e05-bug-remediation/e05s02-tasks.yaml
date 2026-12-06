@@ -1,0 +1,31 @@
+story_id: e05s02
+title: Non-error blocked turn contract and serialized client sync
+spec: e05s02-blocked-turn-sync.md
+status: passing
+bcps: 4
+delta: MODIFIED
+tasks:
+  - id: 1
+    description: "RED: Add failing tests for HTTP 200 blocked-turn contract, non-mutating 409 preservation, agentClient handling, and UI sync silence on blocked turns."
+    verify: "npx vitest run src/server/v1Router.test.ts src/server/v1Router.errors.test.ts src/server/integration.test.ts src/services/agentClient.test.ts src/components/App.errorVisibility.test.tsx"
+    risk: P1
+    status: passing
+    allure:
+      severity: high
+      categories: ["API Contract", "TDD Red"]
+  - id: 2
+    description: "GREEN: Return HTTP 200 with outcome 'blocked' + state + auditEntry for physics-blocked turns and serialize App.tsx session sync calls."
+    verify: "npx vitest run src/server/v1Router.test.ts src/server/v1Router.errors.test.ts src/server/integration.test.ts src/services/agentClient.test.ts src/components/App.errorVisibility.test.tsx"
+    risk: P1
+    status: passing
+    allure:
+      severity: high
+      categories: ["API Contract", "TDD Green"]
+  - id: 3
+    description: "REFACTOR: Verify full lint, test coverage gates, engine tests, and production build."
+    verify: "npm run lint && npm test -- --coverage && node --import tsx --test src/sim/engine.test.ts && npm run build"
+    risk: P1
+    status: passing
+    allure:
+      severity: high
+      categories: ["Preflight", "Coverage Gate"]

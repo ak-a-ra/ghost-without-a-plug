@@ -35,12 +35,13 @@ import type {
 export const v1Router = Router();
 
 // 1. Public OpenAPI & Discovery Endpoints
+// story: e05s01
 v1Router.get("/meta", (_req, res) => {
   res.json({
     name: "Logic Breach 005 Simulation API",
     version: "1.0.0",
     docs: "/api/v1/openapi.json",
-    defaultDevKey: keyManager.DEFAULT_DEV_KEY,
+    ...(keyManager.isCustomDevKey ? {} : { defaultDevKey: keyManager.DEFAULT_DEV_KEY }),
     status: "healthy",
     timestamp: new Date().toISOString(),
   });
@@ -229,7 +230,9 @@ v1Router.post("/sim/sessions/:id/actions", (req, res) => {
       idempotencyKey,
     });
 
-    if (!result.success) {
+    // story: e05s02
+    const isRecordedTurn = result.outcome === "blocked" || result.mutated === true;
+    if (!result.success && !isRecordedTurn) {
       return sendProblem(res, {
         status: 409,
         code: "RULE_CONFLICT",
@@ -239,9 +242,11 @@ v1Router.post("/sim/sessions/:id/actions", (req, res) => {
       });
     }
 
+    const outcome = result.outcome ?? (result.success ? "succeeded" : "blocked");
     res.json({
       sessionId,
-      success: true,
+      success: result.success,
+      outcome,
       message: result.message,
       turnIndex: session.turnHistory.length,
       month: session.state.month,
@@ -451,11 +456,13 @@ function sendAiServiceError(
     title:
       status === 400
         ? "Invalid Request"
-        : status === 503
-          ? "Service Unavailable"
-          : status === 504
-            ? "Upstream Timeout"
-            : "AI Proxy Error",
+        : status === 403
+          ? "Forbidden Endpoint"
+          : status === 503
+            ? "Service Unavailable"
+            : status === 504
+              ? "Upstream Timeout"
+              : "AI Proxy Error",
     detail,
     instance,
   });

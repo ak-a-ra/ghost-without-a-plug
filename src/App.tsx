@@ -86,8 +86,15 @@ export function App() {
   const turnInFlightRef = useRef(false);
   const apiCallTimestampsRef = useRef<number[]>([]);
   const lastSyncErrorRef = useRef<Record<string, number>>({});
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const navMenuRef = useRef<HTMLDivElement | null>(null);
   const navTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // story: e05s02
+  const enqueueSync = useCallback((task: () => Promise<void>) => {
+    const next = syncQueueRef.current.then(task, task);
+    syncQueueRef.current = next.catch(() => {});
+  }, []);
 
   const appendAudit = useCallback(
     (
@@ -271,7 +278,10 @@ export function App() {
         const stepped = advanceMonthAndApplyPhysics(simRef.current);
         simRef.current = stepped;
         setSim(stepped);
-        void advanceRestMonth("default", 1).then((res) => reportSyncError("Session tick", res.error));
+        enqueueSync(async () => {
+          const res = await advanceRestMonth("default", 1);
+          reportSyncError("Session tick", res.error);
+        });
 
         const warnHandler = (warnMsg: string) => {
           appendAudit("System Notice", "warn", "-", "fallback", warnMsg, simRef.current);
@@ -292,12 +302,15 @@ export function App() {
         simRef.current = postAiState;
         setSim(postAiState);
 
-        void executeRestAction("default", {
-          role: "ai",
-          action: aiDecision.actionType,
-          targetRegion: aiDecision.targetCountryId,
-          agentTrace: aiDecision.toolTrace,
-        }).then((res) => reportSyncError("AI action sync", res.error));
+        enqueueSync(async () => {
+          const res = await executeRestAction("default", {
+            role: "ai",
+            action: aiDecision.actionType,
+            targetRegion: aiDecision.targetCountryId,
+            agentTrace: aiDecision.toolTrace,
+          });
+          reportSyncError("AI action sync", res.error);
+        });
 
         const deltaParts: string[] = [];
         if (aiOutcome.reachDelta) deltaParts.push(`+${aiOutcome.reachDelta}% reach`);
@@ -382,12 +395,15 @@ export function App() {
           simRef.current = defEval.nextState;
           setSim(defEval.nextState);
 
-          void executeRestAction("default", {
-            role: "defense",
-            action: defDecision.defenseAction,
-            targetRegion: defDecision.targetCountryId,
-            agentTrace: defDecision.toolTrace,
-          }).then((res) => reportSyncError("Defense action sync", res.error));
+          enqueueSync(async () => {
+            const res = await executeRestAction("default", {
+              role: "defense",
+              action: defDecision.defenseAction,
+              targetRegion: defDecision.targetCountryId,
+              agentTrace: defDecision.toolTrace,
+            });
+            reportSyncError("Defense action sync", res.error);
+          });
 
           const defActorLabel =
             defDecision.source === "gemini"
@@ -428,7 +444,7 @@ export function App() {
         syncRateStats();
       }
     },
-    [appendAudit, recordApiCall, reportSyncError, syncRateStats]
+    [appendAudit, enqueueSync, recordApiCall, reportSyncError, syncRateStats]
   );
 
   // Autonomous agent loop (respects per-minute rate limit automatically)
@@ -459,9 +475,10 @@ export function App() {
     const fresh = createInitialSimState(sim.base, sim.rules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
-    void resetRestSession("default", { base: sim.base, rules: sim.rules }).then((res) =>
-      reportSyncError("Session reset", res.error)
-    );
+    enqueueSync(async () => {
+      const res = await resetRestSession("default", { base: sim.base, rules: sim.rules });
+      reportSyncError("Session reset", res.error);
+    });
   };
 
   const handleBaseChange = (base: BaseId) => {
@@ -470,9 +487,10 @@ export function App() {
     const fresh = createInitialSimState(base, sim.rules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
-    void resetRestSession("default", { base, rules: sim.rules }).then((res) =>
-      reportSyncError("Base switch sync", res.error)
-    );
+    enqueueSync(async () => {
+      const res = await resetRestSession("default", { base, rules: sim.rules });
+      reportSyncError("Base switch sync", res.error);
+    });
   };
 
   const handleRuleChange = (key: keyof RulesConfig, enabled: boolean) => {
@@ -482,9 +500,10 @@ export function App() {
     const fresh = createInitialSimState(sim.base, nextRules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
-    void resetRestSession("default", { base: sim.base, rules: nextRules }).then((res) =>
-      reportSyncError("Rule switch sync", res.error)
-    );
+    enqueueSync(async () => {
+      const res = await resetRestSession("default", { base: sim.base, rules: nextRules });
+      reportSyncError("Rule switch sync", res.error);
+    });
   };
 
   const handleToggleFantasy = () => {
@@ -500,9 +519,10 @@ export function App() {
     const fresh = createInitialSimState(sim.base, nextRules, sim.layer, sim.speed);
     simRef.current = fresh;
     setSim(fresh);
-    void resetRestSession("default", { base: sim.base, rules: nextRules }).then((res) =>
-      reportSyncError("Constraint toggle sync", res.error)
-    );
+    enqueueSync(async () => {
+      const res = await resetRestSession("default", { base: sim.base, rules: nextRules });
+      reportSyncError("Constraint toggle sync", res.error);
+    });
   };
 
   const handleLayerChange = (layer: MapLayer) => {
@@ -523,9 +543,10 @@ export function App() {
       const fresh = createInitialSimState(sim.base, sim.rules, sim.layer, sim.speed);
       simRef.current = fresh;
       setSim(fresh);
-      void resetRestSession("default", { base: sim.base, rules: sim.rules }).then((res) =>
-        reportSyncError("Session restart sync", res.error)
-      );
+      enqueueSync(async () => {
+        const res = await resetRestSession("default", { base: sim.base, rules: sim.rules });
+        reportSyncError("Session restart sync", res.error);
+      });
     }
     setIsRunning(true);
     setActiveTab("sim");
@@ -540,9 +561,10 @@ export function App() {
       const fresh = createInitialSimState(sim.base, sim.rules, sim.layer, sim.speed);
       simRef.current = fresh;
       setSim(fresh);
-      void resetRestSession("default", { base: sim.base, rules: sim.rules }).then((res) =>
-        reportSyncError("Session restart sync", res.error)
-      );
+      enqueueSync(async () => {
+        const res = await resetRestSession("default", { base: sim.base, rules: sim.rules });
+        reportSyncError("Session restart sync", res.error);
+      });
     }
     void executeOneTurn(true);
   };

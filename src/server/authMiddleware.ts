@@ -14,6 +14,10 @@ declare global {
 
 const FALLBACK_DEV_KEY = "lb_live_dev_session_master_005";
 
+export function hasCustomDevKey(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.AUTH_DEV_KEY?.trim());
+}
+
 export function resolveDevKey(env: NodeJS.ProcessEnv = process.env): string {
   const configured = env.AUTH_DEV_KEY?.trim();
   return configured ? configured : FALLBACK_DEV_KEY;
@@ -29,9 +33,11 @@ function maskKey(rawKey: string): string {
 class KeyManager {
   private keys = new Map<string, ApiKeyRecord>();
   public readonly DEFAULT_DEV_KEY: string;
+  public readonly isCustomDevKey: boolean;
 
-  constructor(devKey = resolveDevKey()) {
+  constructor(devKey = resolveDevKey(), isCustom = hasCustomDevKey()) {
     this.DEFAULT_DEV_KEY = devKey;
+    this.isCustomDevKey = isCustom;
     // Seed standard development key for web preview
     this.keys.set(this.DEFAULT_DEV_KEY, {
       id: "key_dev_default",

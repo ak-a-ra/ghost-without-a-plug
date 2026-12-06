@@ -1,3 +1,4 @@
+import dns from "node:dns/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInitialSimState } from "../sim/engine.ts";
 import type { SimState } from "../types/sim.ts";
@@ -63,6 +64,7 @@ beforeEach(() => {
   simState = createInitialSimState();
   fetchCalls = [];
   scriptedBodies = [];
+  vi.spyOn(dns, "lookup").mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
   mockFetch();
 });
 
@@ -120,6 +122,84 @@ describe("openaiService — validateOpenAiEndpointUrl", () => {
     } catch (e) {
       expect((e as Error & { statusCode?: number }).statusCode).toBe(400);
     }
+  });
+});
+
+// story: e05s01
+describe("openaiService — SSRF and redirect hardening (e05s01)", () => {
+  it("blocks loopback, private RFC1918, CGNAT, link-local, ULA, IPv6-mapped, and metadata targets with 403", () => {
+    const blockedUrls = [
+      "http://127.0.0.1:11434/v1",
+      "http://127.0.0.2/v1",
+      "http://localhost:11434/v1",
+      "http://sub.localhost:8080/v1",
+      "http://[::1]:11434/v1",
+      "http://0.0.0.0:11434/v1",
+      "http://0x7f000001/v1",
+      "http://2130706433/v1",
+      "http://10.0.0.1/v1",
+      "http://172.16.0.1/v1",
+      "http://172.31.255.254/v1",
+      "http://192.168.1.1/v1",
+      "http://100.64.0.1/v1",
+      "http://169.254.1.1/v1",
+      "http://[fe80::1]/v1",
+      "http://[fc00::1]/v1",
+      "http://[fd12:3456:789a::1]/v1",
+      "http://[::ffff:169.254.169.254]/latest",
+      "http://[::ffff:127.0.0.1]/v1",
+      "http://[::ffff:7f00:1]/v1",
+      "http://metadata.google.internal./computeMetadata/v1",
+      "http://metadata/v1",
+      "http://ollama.local/v1",
+      "http://proxy.internal/v1",
+    ];
+
+    for (const url of blockedUrls) {
+      let caught: (Error & { statusCode?: number }) | undefined;
+      try {
+        validateOpenAiEndpointUrl(url);
+      } catch (e) {
+        caught = e as Error & { statusCode?: number };
+      }
+      expect(caught, `Expected ${url} to be blocked`).toBeInstanceOf(Error);
+      expect(caught?.statusCode, `Expected 403 for ${url}`).toBe(403);
+    }
+  });
+
+  it("allows valid public IPv4 and public hostname endpoints", () => {
+    expect(validateOpenAiEndpointUrl("https://1.1.1.1/v1")).toBe(
+      "https://1.1.1.1/v1/chat/completions"
+    );
+    expect(validateOpenAiEndpointUrl("https://172.32.0.1/v1")).toBe(
+      "https://172.32.0.1/v1/chat/completions"
+    );
+    expect(validateOpenAiEndpointUrl("https://192.169.0.1/v1")).toBe(
+      "https://192.169.0.1/v1/chat/completions"
+    );
+  });
+
+  it("blocks hostnames resolving via DNS to private or loopback IPs before calling fetch", async () => {
+    const dns = await import("node:dns/promises");
+    const lookupSpy = vi
+      .spyOn(dns.default, "lookup")
+      .mockResolvedValue([{ address: "127.0.0.1", family: 4 }] as never);
+
+    scriptedBodies = [chatResponse('{"targetCountryId":"840","actionType":"seize_grid","reasoning":"x"}')];
+
+    await expect(
+      runOpenAiReActTurn(BASE_REQ({ endpoint: "https://rebind.evil.example/v1" }))
+    ).rejects.toMatchObject({
+      statusCode: 403,
+    });
+    expect(lookupSpy).toHaveBeenCalled();
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  it("sets redirect: 'error' on outbound OpenAI fetch requests", async () => {
+    scriptedBodies = [chatResponse('{"targetCountryId":"840","actionType":"seize_grid","reasoning":"x"}')];
+    await runOpenAiReActTurn(BASE_REQ());
+    expect(fetchCalls[0].init.redirect).toBe("error");
   });
 });
 
@@ -283,6 +363,7 @@ describe("openaiService — 90s timeout semantics (REQUEST_TIMEOUT_MS pin)", () 
     const pending = runOpenAiReActTurn(BASE_REQ());
     const assertion = expect(pending).rejects.toThrow();
 
+    await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 1);
     await assertion;
     vi.useRealTimers();

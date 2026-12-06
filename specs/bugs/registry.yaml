@@ -1,0 +1,16 @@
+# AUTO-GENERATED — sync-bugs-registry.sh
+bugs:
+  - id: BUG-2026-12-06-blocked-turn-409-sync-conflict
+    status: fixed
+    severity: medium
+    scope: api-client-sync
+    title: "Blocked simulation actions mutate session state while returning HTTP 409, causing false UI sync errors"
+    file: bugs/BUG-2026-12-06-blocked-turn-409-sync-conflict.md
+    risk_level: "medium"
+  - id: BUG-2026-12-06-ssrf-openai-endpoint-bypass
+    status: fixed
+    severity: high
+    scope: server-ai-proxy
+    title: "OpenAI endpoint validator allows loopback, RFC1918, and IPv6-mapped SSRF targets"
+    file: bugs/BUG-2026-12-06-ssrf-openai-endpoint-bypass.md
+    risk_level: "high"

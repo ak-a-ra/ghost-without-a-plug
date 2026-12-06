@@ -160,9 +160,9 @@ export function getOpenApiSpec() {
             },
           },
           responses: {
-            "200": { description: "Action executed" },
+            "200": { description: "Action evaluated and recorded (succeeded or physics-blocked)" },
             "400": { description: "Invalid action or parameters" },
-            "409": { description: "Simulation constraint conflict" },
+            "409": { description: "Non-mutating simulation constraint conflict" },
           },
         },
       },

@@ -191,6 +191,25 @@ describe("v1Router — actions validation", () => {
     expect(res.body.message).toMatch(/Hardened|Defense/i);
     expect(res.body.auditEntry ?? res.body.turnIndex).toBeDefined();
   });
+
+  // story: e05s02
+  it("returns HTTP 200 with outcome 'blocked', updated state, and auditEntry on physics-blocked AI turn", async () => {
+    const created = await auth(request(app).post("/api/v1/sim/sessions")).send({ name: "blocked turn" });
+    const id = created.body.sessionId;
+
+    const res = await auth(request(app).post(`/api/v1/sim/sessions/${id}/actions`)).send({
+      role: "ai",
+      action: "secure_euv",
+      targetRegion: "528",
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(false);
+    expect(res.body.outcome).toBe("blocked");
+    expect(res.body.state).toBeDefined();
+    expect(res.body.auditEntry).toBeDefined();
+    expect(res.body.auditEntry.msg).toContain("AGENT BLOCKED");
+  });
 });
 
 describe("v1Router — rate limit integration", () => {

@@ -85,6 +85,7 @@ export interface ExecuteActionRequest {
 export interface ExecuteActionResponse {
   sessionId: string;
   success: boolean;
+  outcome?: "succeeded" | "blocked";
   message: string;
   turnIndex: number;
   month: number;

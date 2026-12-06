@@ -8,13 +8,13 @@
 ## Checked Boundaries
 
 1. **Authentication & Authorization (`src/server/v1Router.ts`, `src/server/authMiddleware.ts`)**
-   - `/api/v1/meta` and `/api/v1/openapi.json` are intentionally public per `e04s01-config-cleanup.md`.
+   - `/api/v1/meta` and `/api/v1/openapi.json` are intentionally public per `e04s01-config-cleanup.md`; `GET /api/v1/meta` omits `defaultDevKey` whenever a custom `AUTH_DEV_KEY` is configured (`e05s01`).
    - Every `/api/v1/admin/*`, `/api/v1/sim/*`, and `/api/v1/ai/*` route sits behind `v1Router.use(requireBearerAuth)` and `v1Router.use(rateLimiterMiddleware)`.
    - Legacy unauthenticated `/api/agent/*` endpoints were removed from `server.ts`.
    - `AUTH_DEV_KEY` is environment-configurable with dev-only fallback (`lb_live_dev_session_master_005`); `listKeys()` masks plaintext keys (`••••••••`).
 
 2. **SSRF (`src/server/openaiService.ts`)**
-   - User-supplied `endpointUrl` on `/api/v1/ai/openai*` passes through `validateOpenAiEndpointUrl()`, blocking non-HTTP(S) schemes, localhost/loopback, private RFC1918, and link-local/cloud-metadata ranges.
+   - User-supplied `endpoint` on `/api/v1/ai/openai*` passes through `validateOpenAiEndpointUrl()` and `resolveAndValidateOpenAiEndpointUrl()`, blocking non-HTTP(S) schemes, localhost/loopback, private RFC1918, CGNAT, link-local, unique-local IPv6, IPv6-mapped IPv4, `.local`/`.internal`/cloud-metadata hostnames, DNS resolution to non-public IPs, and HTTP redirects (`redirect: "error"` + 3xx rejection).
 
 3. **XSS & Code Execution (`src/App.tsx`, `src/components/*`)**
    - Zero occurrences of `dangerouslySetInnerHTML`, `innerHTML`, `eval(`, `new Function`, or `child_process` in `src/`.

@@ -1,3 +1,4 @@
+import dns from "node:dns/promises";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { createInitialSimState } from "../sim/engine.ts";
 import type { SimState } from "../types/sim.ts";
@@ -10,6 +11,7 @@ const originalFetch = globalThis.fetch;
 beforeEach(() => {
   fetchCalls = [];
   scriptedBodies = [];
+  vi.spyOn(dns, "lookup").mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
   globalThis.fetch = vi.fn(async (url: string | URL, init?: RequestInit) => {
     fetchCalls.push({ url: String(url), init: init ?? {} });
     const next = scriptedBodies.shift();
@@ -185,5 +187,35 @@ describe("openaiService — e01s04 ReAct turn fallback branches", () => {
       statusCode: 502,
       message: /empty message content/i,
     });
+  });
+
+  // story: e05s01
+  it("runOpenAiCompletion blocks DNS rebinding to IPv6-mapped private IP before fetch", async () => {
+    const dns = await import("node:dns/promises");
+    vi.spyOn(dns.default, "lookup").mockResolvedValue([
+      { address: "::ffff:169.254.169.254", family: 6 },
+    ] as never);
+
+    await expect(
+      runOpenAiCompletion({
+        endpoint: "https://rebind.public.example/v1",
+        model: "gpt-4o",
+        userPrompt: "hi",
+      })
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  // story: e05s01
+  it("runOpenAiCompletion sets redirect: 'error' and rejects 3xx responses", async () => {
+    scriptedBodies = [{ ok: false, status: 302, text: "Found" }];
+    await expect(
+      runOpenAiCompletion({
+        endpoint: "https://api.openai.com/v1",
+        model: "gpt-4o",
+        userPrompt: "hi",
+      })
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(fetchCalls[0].init?.redirect).toBe("error");
   });
 });

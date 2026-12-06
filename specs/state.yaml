@@ -2,9 +2,9 @@
 # Updated: 2026-12-06 (release-branch complete -> main pushed)
 
 session:
-  active_flow: release
-  active_epic_id: e04-config-cleanup
-  active_story_id: e04s01
+  active_flow: idle
+  active_epic_id: e05-bug-remediation
+  active_story_id: e05s02
   started_at: "2026-12-04T11:00:00Z"
 
 vcs:
@@ -16,5 +16,5 @@ workflow_mode: solo-git
 blockers: []
 
 handoff:
-  next_skill: survey-context
-  note: "release-branch complete. prod-hardening merged into main via no-ff merge aca38ad (27 commits incl. fix(v1) thinkingMode + refactor(agentClient) extractErrorMessage). Pushed origin/main 8c607fc..aca38ad. Worktree removed, branch deleted. 247 Vitest (98.30%) + 10 engine tests + lint + build green. Next: survey-context."
+  next_skill: release-branch
+  note: "Completed e05-bug-remediation (e05s01, e05s02) resolving BUG-2026-12-06-ssrf-openai-endpoint-bypass and BUG-2026-12-06-blocked-turn-409-sync-conflict."

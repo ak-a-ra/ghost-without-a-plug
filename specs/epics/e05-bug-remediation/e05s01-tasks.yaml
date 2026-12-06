@@ -1,0 +1,31 @@
+story_id: e05s01
+title: Outbound endpoint hardening and discovery key redaction
+spec: e05s01-endpoint-key-hardening.md
+status: passing
+bcps: 4
+delta: MODIFIED
+tasks:
+  - id: 1
+    description: "RED: Add failing tests for outbound private/loopback/metadata/DNS/redirect rejection and conditional defaultDevKey omission."
+    verify: "npx vitest run src/server/openaiService.test.ts src/server/openaiService.branches.test.ts src/server/authMiddleware.test.ts src/server/v1Router.test.ts"
+    risk: P0
+    status: passing
+    allure:
+      severity: critical
+      categories: ["Security", "TDD Red"]
+  - id: 2
+    description: "GREEN: Harden validateOpenAiEndpointUrl, add async DNS resolution guard and redirect blocking, and omit defaultDevKey when custom AUTH_DEV_KEY is set."
+    verify: "npx vitest run src/server/openaiService.test.ts src/server/openaiService.branches.test.ts src/server/authMiddleware.test.ts src/server/v1Router.test.ts"
+    risk: P0
+    status: passing
+    allure:
+      severity: critical
+      categories: ["Security", "TDD Green"]
+  - id: 3
+    description: "REFACTOR: Verify types, clean helper boundaries, and OpenAI proxy branch coverage."
+    verify: "npm run lint && npx vitest run src/server/openaiService.test.ts src/server/openaiService.branches.test.ts src/server/authMiddleware.test.ts src/server/v1Router.test.ts"
+    risk: P1
+    status: passing
+    allure:
+      severity: high
+      categories: ["Quality", "Refactor"]

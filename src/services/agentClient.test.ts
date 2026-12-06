@@ -610,11 +610,30 @@ describe("REST session helpers", () => {
   });
 
   it("executeRestAction succeeds on 200", async () => {
-    stubFetch(async () => jsonRes({ message: "ok", state: { month: 1 } }));
+    stubFetch(async () => jsonRes({ message: "ok", outcome: "succeeded", state: { month: 1 } }));
     const r = await executeRestAction("s1", { role: "ai", action: "seize_grid", targetRegion: "528", idempotencyKey: "k1" });
     expect(r.success).toBe(true);
+    expect(r.outcome).toBe("succeeded");
     expect(r.message).toBe("ok");
     expect(r.state).toEqual({ month: 1 });
+  });
+
+  // story: e05s02
+  it("executeRestAction treats HTTP 200 outcome 'blocked' as a valid non-error turn", async () => {
+    stubFetch(async () =>
+      jsonRes({
+        success: false,
+        outcome: "blocked",
+        message: "Blocked by EUV bottleneck",
+        state: { month: 2 },
+      })
+    );
+    const r = await executeRestAction("s1", { role: "ai", action: "secure_euv", targetRegion: "528" });
+    expect(r.success).toBe(false);
+    expect(r.outcome).toBe("blocked");
+    expect(r.message).toBe("Blocked by EUV bottleneck");
+    expect(r.state).toEqual({ month: 2 });
+    expect(r.error).toBeUndefined();
   });
 
   it("executeRestAction surfaces problem detail on 409", async () => {

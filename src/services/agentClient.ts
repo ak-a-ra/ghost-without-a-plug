@@ -627,12 +627,14 @@ export async function fetchRestSession(
   }
 }
 
+// story: e05s02
 export async function executeRestAction(
   sessionId = "default",
   payload: ExecuteActionRequest,
   token = DEFAULT_DEV_KEY
 ): Promise<{
   success: boolean;
+  outcome?: "succeeded" | "blocked";
   message: string;
   state?: SimState;
   error?: ProblemDetails;
@@ -660,8 +662,12 @@ export async function executeRestAction(
         error,
       };
     }
+    const outcome: "succeeded" | "blocked" =
+      data?.outcome === "blocked" || data?.success === false ? "blocked" : "succeeded";
+    const success = typeof data?.success === "boolean" ? data.success : outcome === "succeeded";
     return {
-      success: true,
+      success,
+      outcome,
       message: typeof data?.message === "string" ? data.message : "Action executed",
       state: data?.state as SimState | undefined,
     };

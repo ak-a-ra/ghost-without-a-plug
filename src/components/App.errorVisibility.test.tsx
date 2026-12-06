@@ -86,4 +86,100 @@ describe("App — e03s03 error visibility", () => {
     const matches = screen.getAllByText(/session store unavailable/);
     expect(matches).toHaveLength(1);
   }, 15_000);
+
+  // story: e05s02
+  it("does not surface an API Sync warning when an AI turn is blocked (HTTP 200 outcome: 'blocked')", async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const target = String(url);
+      if (target.includes("/api/v1/ai/status")) {
+        return new Response(JSON.stringify({ geminiConfigured: false }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.includes("/actions")) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            outcome: "blocked",
+            message: "EUV restriction blocked move",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    fireEvent.click(screen.getByText("1 Turn"));
+
+    await waitFor(() => {
+      const actionCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/actions"));
+      expect(actionCalls.length).toBeGreaterThanOrEqual(1);
+    });
+
+    expect(screen.queryByText(/API Sync/)).toBeNull();
+    expect(screen.queryByText(/AI action sync failed/)).toBeNull();
+  }, 15_000);
+
+  // story: e05s02
+  it("serializes session sync mutations so tick/action wait for an in-flight reset", async () => {
+    let resolveReset!: () => void;
+    const resetGate = new Promise<void>((resolve) => {
+      resolveReset = resolve;
+    });
+    const order: string[] = [];
+
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const target = String(url);
+      if (target.includes("/api/v1/ai/status")) {
+        return new Response(JSON.stringify({ geminiConfigured: false }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.includes("/reset")) {
+        order.push("reset:start");
+        await resetGate;
+        order.push("reset:end");
+        return new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.includes("/tick")) {
+        order.push("tick");
+      }
+      if (target.includes("/actions")) {
+        order.push("action");
+      }
+      return new Response(JSON.stringify({ success: true, message: "ok" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    fireEvent.click(screen.getByText("Reset"));
+    fireEvent.click(screen.getByText("1 Turn"));
+
+    await waitFor(() => {
+      expect(order).toContain("reset:start");
+    });
+    // While reset is in-flight, neither tick nor action should start
+    expect(order).not.toContain("tick");
+    expect(order).not.toContain("action");
+
+    resolveReset();
+
+    await waitFor(() => {
+      expect(order).toContain("tick");
+    });
+    expect(order.indexOf("reset:end")).toBeLessThan(order.indexOf("tick"));
+  }, 15_000);
 });

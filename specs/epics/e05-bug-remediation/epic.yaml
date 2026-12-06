@@ -1,0 +1,23 @@
+# e05 — Network Guardrail & Turn Sync Remediation
+# Closes BUG-2026-12-06-ssrf-openai-endpoint-bypass and
+# BUG-2026-12-06-blocked-turn-409-sync-conflict.
+
+id: e05
+title: Network Guardrail and Turn Sync Remediation
+wsjf: 8.5
+total_bcps: 8
+status: done
+constraint: |
+  Follows TDD red-green-refactor per story; preserves non-mutating 409 semantics
+  for invalid state conflicts while returning HTTP 200 on physics-blocked turns.
+stories:
+  - id: e05s01
+    title: Outbound endpoint hardening and discovery key redaction
+    bcps: 4
+    status: done
+    tasks: e05s01-tasks.yaml
+  - id: e05s02
+    title: Non-error blocked turn contract and serialized client sync
+    bcps: 4
+    status: done
+    tasks: e05s02-tasks.yaml

@@ -151,7 +151,7 @@ describe("AUTH_DEV_KEY environment configuration (e04s01)", () => {
     vi.resetModules();
   });
 
-  it("uses AUTH_DEV_KEY when set, enforces it in requireBearerAuth, and exposes it on /api/v1/meta", async () => {
+  it("uses AUTH_DEV_KEY when set, enforces it in requireBearerAuth, and omits it from /api/v1/meta", async () => {
     vi.stubEnv("AUTH_DEV_KEY", "lb_live_custom_env_key_999");
     vi.resetModules();
 
@@ -184,7 +184,8 @@ describe("AUTH_DEV_KEY environment configuration (e04s01)", () => {
     app.use("/api/v1", envV1Router);
     const metaRes = await request(app).get("/api/v1/meta");
     expect(metaRes.status).toBe(200);
-    expect(metaRes.body.defaultDevKey).toBe("lb_live_custom_env_key_999");
+    expect(metaRes.body.defaultDevKey).toBeUndefined();
+    expect("defaultDevKey" in metaRes.body).toBe(false);
   });
 
   it("falls back to lb_live_dev_session_master_005 when AUTH_DEV_KEY is unset or blank", async () => {
