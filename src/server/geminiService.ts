@@ -65,6 +65,14 @@ const ALLOWED_GEMINI_MODELS = new Set([
 
 const MAX_REACT_ROUNDS = 5;
 
+// ==== e02s01: Circuit Breaker & Timeout Constants ====
+export const GEMINI_REQUEST_TIMEOUT_MS = 90_000;
+const GEMINI_MAX_RETRIES = 3;
+const GEMINI_INITIAL_BACKOFF_MS = 600;
+const GEMINI_MAX_BACKOFF_MS = 10_000;
+const GEMINI_BREAKER_FAILURE_THRESHOLD = 3;
+const GEMINI_BREAKER_COOLDOWN_MS = 30_000;
+
 function resolveGeminiModel(requested?: string): string {
   if (requested && ALLOWED_GEMINI_MODELS.has(requested)) {
     return requested;
@@ -99,15 +107,147 @@ function createGeminiClient(): GoogleGenAI | null {
   });
 }
 
-async function withRetry<T>(fn: () => Promise<T>, retries = 1): Promise<T> {
+// ==== e02s01: Circuit Breaker Implementation ====
+enum BreakerState {
+  CLOSED = "closed",
+  OPEN = "open",
+  HALF_OPEN = "half_open",
+}
+
+interface CircuitBreakerConfig {
+  failureThreshold: number;
+  cooldownMs: number;
+  maxRetries: number;
+  initialBackoffMs: number;
+  maxBackoffMs: number;
+}
+
+const defaultBreakerConfig: CircuitBreakerConfig = {
+  failureThreshold: GEMINI_BREAKER_FAILURE_THRESHOLD,
+  cooldownMs: GEMINI_BREAKER_COOLDOWN_MS,
+  maxRetries: GEMINI_MAX_RETRIES,
+  initialBackoffMs: GEMINI_INITIAL_BACKOFF_MS,
+  maxBackoffMs: GEMINI_MAX_BACKOFF_MS,
+};
+
+class CircuitBreaker {
+  private state = BreakerState.CLOSED;
+  private failureCount = 0;
+  private lastFailureTime = 0;
+  private readonly config: CircuitBreakerConfig;
+
+  constructor(config: CircuitBreakerConfig = defaultBreakerConfig) {
+    this.config = config;
+  }
+
+  getState(): BreakerState {
+    if (this.state === BreakerState.OPEN) {
+      const elapsed = Date.now() - this.lastFailureTime;
+      if (elapsed >= this.config.cooldownMs) {
+        this.state = BreakerState.HALF_OPEN;
+      }
+    }
+    return this.state;
+  }
+
+  isAvailable(): boolean {
+    const state = this.getState();
+    return state === BreakerState.CLOSED || state === BreakerState.HALF_OPEN;
+  }
+
+  recordSuccess(): void {
+    this.failureCount = 0;
+    this.state = BreakerState.CLOSED;
+  }
+
+  recordFailure(): void {
+    this.failureCount += 1;
+    this.lastFailureTime = Date.now();
+    if (this.failureCount >= this.config.failureThreshold) {
+      this.state = BreakerState.OPEN;
+    }
+  }
+
+  getStatus(): { state: BreakerState; failureCount: number; nextAttemptAt?: number } {
+    const state = this.getState();
+    if (state === BreakerState.OPEN) {
+      return {
+        state,
+        failureCount: this.failureCount,
+        nextAttemptAt: this.lastFailureTime + this.config.cooldownMs,
+      };
+    }
+    return { state, failureCount: this.failureCount };
+  }
+
+  // Test helper: reset breaker to initial state
+  reset(): void {
+    this.state = BreakerState.CLOSED;
+    this.failureCount = 0;
+    this.lastFailureTime = 0;
+  }
+}
+
+// Singleton breaker for all Gemini calls
+const geminiBreaker = new CircuitBreaker();
+
+// Test helper: reset the circuit breaker
+export function resetGeminiBreaker(): void {
+  geminiBreaker.reset();
+}
+
+// ==== e02s01: Exponential Backoff Retry ====
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  retries = GEMINI_MAX_RETRIES,
+  backoffMs = GEMINI_INITIAL_BACKOFF_MS
+): Promise<T> {
   try {
     return await fn();
   } catch (err) {
+    // Record failure for circuit breaker
+    geminiBreaker.recordFailure();
+
+    // If it's a timeout error, set statusCode 504
+    if (err instanceof Error && err.message.includes("timed out")) {
+      (err as Error & { statusCode?: number }).statusCode = 504;
+    }
+
     if (retries > 0) {
-      await new Promise((r) => setTimeout(r, 600));
-      return withRetry(fn, retries - 1);
+      const delay = Math.min(backoffMs, GEMINI_MAX_BACKOFF_MS);
+      await new Promise((r) => setTimeout(r, delay));
+      return withRetry(fn, retries - 1, backoffMs * 2);
     }
     throw err;
+  }
+}
+
+// ==== e02s01: Generate Content with Timeout ====
+async function generateContentWithTimeout(
+  ai: GoogleGenAI,
+  args: {
+    model: string;
+    contents: Content[];
+    config: Record<string, unknown>;
+  }
+): Promise<import("@google/genai").GenerateContentResponse> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), GEMINI_REQUEST_TIMEOUT_MS);
+
+  try {
+    // GoogleGenAI doesn't directly support AbortController,
+    // so we wrap the call and use Promise.race with a timeout
+    const callPromise = ai.models.generateContent(args);
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      const t = setTimeout(() => {
+        reject(new Error("Gemini request timed out after 90s"));
+      }, GEMINI_REQUEST_TIMEOUT_MS);
+      controller.signal.addEventListener("abort", () => clearTimeout(t));
+    });
+
+    return await Promise.race([callPromise, timeoutPromise]);
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -229,8 +369,21 @@ async function runGeminiReActLoop(params: {
   let latestText = "";
 
   for (let round = 0; round < MAX_REACT_ROUNDS; round += 1) {
-    const response = await withRetry(() =>
-      params.ai.models.generateContent({
+    // Check circuit breaker before each call
+    if (!geminiBreaker.isAvailable()) {
+      const breakerStatus = geminiBreaker.getStatus();
+      const nextAttempt = breakerStatus.nextAttemptAt ?? Date.now() + GEMINI_BREAKER_COOLDOWN_MS;
+      const err = new Error(
+        `Gemini circuit breaker is ${breakerStatus.state}. Next attempt allowed at ${new Date(nextAttempt).toISOString()}`
+      );
+      (err as Error & { statusCode?: number; breakerState?: string }).statusCode = 503;
+      (err as Error & { statusCode?: number; breakerState?: string }).breakerState = breakerStatus.state;
+      throw err;
+    }
+
+    const response = await withRetry(async () => {
+      // Wrap with timeout
+      return await generateContentWithTimeout(params.ai, {
         model: params.model,
         contents,
         config: {
@@ -238,15 +391,18 @@ async function runGeminiReActLoop(params: {
           thinkingConfig: { thinkingLevel: params.thinkingLevel },
           tools: [{ functionDeclarations }],
         },
-      })
-    );
+      });
+    });
 
-    if (response.text) {
+    // Record success for circuit breaker
+    geminiBreaker.recordSuccess();
+
+    if (response && typeof response === "object" && "text" in response && typeof response.text === "string") {
       latestText = response.text.trim();
     }
 
-    const calls = response.functionCalls;
-    const modelContent = response.candidates?.[0]?.content;
+    const calls = response && typeof response === "object" && "functionCalls" in response ? response.functionCalls : undefined;
+    const modelContent = response && typeof response === "object" && "candidates" in response ? response.candidates?.[0]?.content : undefined;
 
     if (!calls || calls.length === 0) {
       const parsed = tryParseJson(latestText);
@@ -371,8 +527,8 @@ async function runGeminiReActLoop(params: {
     ],
   });
 
-  const finalRes = await withRetry(() =>
-    params.ai.models.generateContent({
+  const finalRes = await withRetry(async () => {
+    return await generateContentWithTimeout(params.ai, {
       model: params.model,
       contents,
       config: {
@@ -381,10 +537,10 @@ async function runGeminiReActLoop(params: {
         responseMimeType: "application/json",
         responseSchema: finalSchema,
       },
-    })
-  );
+    });
+  });
 
-  const raw = (finalRes.text ?? "").trim();
+  const raw = (finalRes && typeof finalRes === "object" && "text" in finalRes ? finalRes.text ?? "" : "").trim();
   if (!raw) {
     throw new Error("Gemini returned an empty final response.");
   }

@@ -55,6 +55,7 @@ import {
   isGeminiConfigured,
   runGeminiAgentTurn,
   runGeminiDefenseTurn,
+  resetGeminiBreaker,
 } from "./geminiService.ts";
 
 let simState: SimState;
@@ -64,6 +65,7 @@ beforeEach(() => {
   scriptedResponses = [];
   generateContentCalls = [];
   process.env.GEMINI_API_KEY = "test-key-123";
+  resetGeminiBreaker();
 });
 
 afterEach(() => {
@@ -481,6 +483,7 @@ describe("geminiService — e01s04 branch additions", () => {
         simState,
       })
     ).rejects.toThrow(/mock exhausted/i);
-    expect(generateContentCalls).toHaveLength(2); // initial + one retry
+    // initial + 3 retries (GEMINI_MAX_RETRIES = 3)
+    expect(generateContentCalls).toHaveLength(4);
   });
 });
