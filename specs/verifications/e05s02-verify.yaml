@@ -1,0 +1,75 @@
+story_id: e05s02
+release_scope:
+  - e01s01
+  - e01s02
+  - e01s03
+  - e01s04
+  - e02s01
+  - e03s01
+  - e03s02
+  - e03s03
+  - e04s01
+  - e05s01
+  - e05s02
+verified_at: "2026-12-06T08:07:27-08:00"
+verifier: verify-work
+phases:
+  smoke:
+    passed: true
+    command: "NODE_ENV=production PORT=3106 AUTH_DEV_KEY=smoke_dev_key_999 ./node_modules/.bin/tsx server.ts"
+    checks:
+      - "GET /api/v1/meta -> 200 (defaultDevKey omitted when custom AUTH_DEV_KEY set)"
+      - "GET /api/v1/ai/status (unauth) -> 401 MISSING_TOKEN ProblemDetails"
+      - "GET /api/v1/ai/status (Bearer smoke_dev_key_999) -> 200"
+      - "POST /api/v1/ai/openai/turn (endpoint http://127.0.0.1:3106/v1) -> 403 Forbidden Endpoint"
+      - "POST /api/v1/sim/sessions/default/actions (secure_euv on 528) -> 200 { success: false, outcome: 'blocked', state, auditEntry }"
+  build:
+    passed: true
+    command: "npm run build"
+  typecheck:
+    passed: true
+    command: "npm run lint"
+  lint:
+    passed: true
+    command: "npm run lint"
+  tests:
+    passed: true
+    vitest_files: 19
+    vitest_tests: 257
+    engine_tests: 10
+    coverage:
+      overall_stmts: "96.68%"
+      overall_branch: "83.85%"
+      overall_funcs: "99.20%"
+      overall_lines: "98.63%"
+      server_stmts: "95.75%"
+      server_funcs: "99.00%"
+      server_lines: "98.20%"
+      services_stmts: "99.64%"
+      services_funcs: "100.00%"
+      services_lines: "100.00%"
+  security_review:
+    passed: true
+    report: "specs/security/REVIEW.md"
+    high_findings: 0
+  terminal_verdict:
+    command: "npm run lint && npm test -- --coverage && node --import tsx --test src/sim/engine.test.ts && npm run build"
+    exit_code: 0
+    captured_at: "2026-12-06T08:07:27-08:00"
+    note: "Contiguous verification run after e05 remediation and AGENTS.md test command update"
+  manual:
+    steps:
+      - step: "Verify custom AUTH_DEV_KEY omits defaultDevKey on /api/v1/meta while enforcing Bearer auth"
+        expected: "/api/v1/meta excludes defaultDevKey; unauthenticated /ai/status returns 401; Bearer succeeds"
+        actual: "metaStatus=200 hasDefaultDevKey=false unauthStatus=401 authStatus=200"
+        passed: true
+      - step: "Verify private/loopback OpenAI endpoint blocked on live Express server"
+        expected: "HTTP 403 ProblemDetails returned before outbound request"
+        actual: "ssrfStatus=403"
+        passed: true
+      - step: "Verify physics-blocked AI turn returns HTTP 200 with outcome 'blocked', state, and auditEntry"
+        expected: "HTTP 200, success=false, outcome='blocked', state and auditEntry populated"
+        actual: "actionStatus=200 actionSuccess=false actionOutcome='blocked' hasState=true hasAudit=true"
+        passed: true
+  gaps:
+    closed: true

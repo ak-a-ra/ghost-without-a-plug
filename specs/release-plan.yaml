@@ -5,7 +5,7 @@
 release:
   version: "1.1.1"
   codename: "Bug Remediation"
-  status: in_progress
+  status: released
   semantic_release: true
   bump_hint: patch
 

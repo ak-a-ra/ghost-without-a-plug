@@ -42,15 +42,15 @@ Stack: TypeScript / React 19 + D3 + Three.js / Node 24 + Express + Vite
 | Action | Command |
 |--------|---------|
 | Run | `npm run dev` |
-| Test | `node --import tsx --test src/**/*.test.ts` |
+| Test | `npm test && node --import tsx --test src/sim/engine.test.ts` |
 | Build | `npm run build` |
 | Lint | `npm run lint` (`tsc --noEmit`) |
-| Preflight | `npm run lint && node --import tsx --test src/**/*.test.ts && npm run build` |
+| Preflight | `npm run lint && npm test && node --import tsx --test src/sim/engine.test.ts && npm run build` |
 | CI | `gh pr checks` (when a PR is open) |
 
 ## Test
 
-`node --import tsx --test src/**/*.test.ts` — Node built-in test runner with tsx loader. Currently 10 tests in `src/sim/engine.test.ts`.
+`npm test && node --import tsx --test src/sim/engine.test.ts` — Vitest unit/component/API suites (`19` files) plus Node built-in test runner for `src/sim/engine.test.ts` (`10` tests).
 
 ## Lint
 
