@@ -250,7 +250,14 @@ describe("fetchServerAgentStatus", () => {
   it("returns the parsed status on a 200", async () => {
     const mock = stubFetch(async () => jsonRes({ geminiConfigured: true }));
     await expect(fetchServerAgentStatus()).resolves.toEqual({ geminiConfigured: true });
-    expect(mock).toHaveBeenCalledWith("/api/agent/status");
+    expect(mock).toHaveBeenCalledWith(
+      "/api/v1/ai/status",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${DEFAULT_DEV_KEY}`,
+        }),
+      })
+    );
   });
 
   it("returns unconfigured on a non-2xx response", async () => {
@@ -279,8 +286,9 @@ describe("requestAgentTurn", () => {
 
   it("gemini success: valid target + valid action type pass through", async () => {
     const warnings: string[] = [];
-    const mock = stubFetch(async (url) => {
-      expect(String(url)).toBe("/api/agent/gemini/turn");
+    const mock = stubFetch(async (url, init) => {
+      expect(String(url)).toBe("/api/v1/ai/gemini/turn");
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe(`Bearer ${DEFAULT_DEV_KEY}`);
       return jsonRes({
         decision: {
           targetCountryId: "108",
@@ -377,7 +385,9 @@ describe("requestAgentTurn", () => {
   });
 
   it("openai success returns source 'openai' and sends the custom model", async () => {
-    stubFetch(async (_url, init) => {
+    stubFetch(async (url, init) => {
+      expect(String(url)).toBe("/api/v1/ai/openai/turn");
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe(`Bearer ${DEFAULT_DEV_KEY}`);
       const body = JSON.parse(String(init!.body)) as Record<string, unknown>;
       expect(body.model).toBe("my-model");
       expect(body.apiKey).toBe("sk-custom");
@@ -451,15 +461,17 @@ describe("requestDefenseTurn", () => {
   });
 
   it("gemini success: valid defense action passes through", async () => {
-    stubFetch(async () =>
-      jsonRes({
+    stubFetch(async (url, init) => {
+      expect(String(url)).toBe("/api/v1/ai/gemini/defense");
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe(`Bearer ${DEFAULT_DEV_KEY}`);
+      return jsonRes({
         decision: {
           defenseAction: "trip_grid_breakers",
           targetCountryId: "840",
           reasoning: "trip the breakers",
         },
-      })
-    );
+      });
+    });
     const d = await requestDefenseTurn(sim(), aiMove, { ...CONFIG, engineMode: "gemini" }, () => {});
     expect(d.source).toBe("gemini");
     expect(d.defenseAction).toBe("trip_grid_breakers");
@@ -514,11 +526,13 @@ describe("requestDefenseTurn", () => {
   });
 
   it("openai success returns source 'openai'", async () => {
-    stubFetch(async () =>
-      jsonRes({
+    stubFetch(async (url, init) => {
+      expect(String(url)).toBe("/api/v1/ai/openai/defense");
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe(`Bearer ${DEFAULT_DEV_KEY}`);
+      return jsonRes({
         decision: { defenseAction: "mineral_embargo", targetCountryId: "528", reasoning: "embargo" },
-      })
-    );
+      });
+    });
     const d = await requestDefenseTurn(sim(), aiMove, { ...CONFIG, engineMode: "openai" }, () => {});
     expect(d.source).toBe("openai");
     expect(d.defenseAction).toBe("mineral_embargo");
