@@ -7,7 +7,7 @@ id: e01
 title: Test Coverage Baseline — All Four Layers
 wsjf: 9.0
 total_bcps: 21
-status: todo
+status: passing
 constraint: |
   Tests-first: nothing in e02-e04 may merge before this epic lands.
   Dependencies must ship android-arm64 support (Termux constraint).
@@ -17,20 +17,20 @@ stories:
   - id: e01s01
     title: Server/API unit tests
     bcps: 5
-    status: todo
+    status: passing
     tasks: e01s01-tasks.yaml
   - id: e01s02
     title: AI service tests with mocked SDKs
     bcps: 8
-    status: todo
+    status: passing
     tasks: e01s02-tasks.yaml
   - id: e01s03
     title: React component tests
     bcps: 5
-    status: todo
+    status: passing
     tasks: e01s03-tasks.yaml
   - id: e01s04
     title: Integration test — full turn cycle
     bcps: 3
-    status: todo
+    status: passing
     tasks: e01s04-tasks.yaml

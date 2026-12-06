@@ -288,3 +288,199 @@ describe("geminiService — runGeminiDefenseTurn", () => {
     expect(result.targetCountryId).toBe("392");
   });
 });
+
+describe("geminiService — e01s04 branch additions", () => {
+  it("commits on the final structured JSON resolution turn", async () => {
+    scriptedResponses = [
+      { text: "I am still deliberating..." },
+      jsonCommitResponse('{"targetCountryId":"840","actionType":"mine_resource","reasoning":"final pick"}'),
+    ];
+
+    const result = await runGeminiAgentTurn({
+      systemInstruction: "sys",
+      goal: "g",
+      simulationJson: SIM_JSON,
+      simState,
+    });
+
+    expect(result.targetCountryId).toBe("840");
+    expect(result.actionType).toBe("mine_resource");
+    expect(result.reasoning).toBe("final pick");
+    expect(generateContentCalls).toHaveLength(2);
+    expect(result.toolTrace).toHaveLength(1);
+    expect(result.toolTrace[0].tool).toBe("final_json_choice");
+    expect(result.toolTrace[0].resultSummary).toBe("Selected mine_resource -> 840");
+  });
+
+  it("extracts fenced-JSON from the final resolution turn", async () => {
+    scriptedResponses = [
+      { text: "```json\n{\"note\":\"deliberating\"}\n```" },
+      { text: "```json\n{\"targetCountryId\":\"528\",\"actionType\":\"secure_euv\",\"reasoning\":\"fenced\"}\n```" },
+    ];
+
+    const result = await runGeminiAgentTurn({
+      systemInstruction: "sys",
+      goal: "g",
+      simulationJson: SIM_JSON,
+      simState,
+    });
+
+    expect(result.targetCountryId).toBe("528");
+    expect(result.actionType).toBe("secure_euv");
+    expect(result.toolTrace[0].tool).toBe("final_json_choice");
+  });
+
+  it("extracts balanced JSON embedded in noise from the final turn", async () => {
+    scriptedResponses = [
+      { text: "no json here" },
+      { text: 'blah {"targetCountryId":"682","actionType":"cyber_persuasion","reasoning":"noise"} blah' },
+    ];
+
+    const result = await runGeminiAgentTurn({
+      systemInstruction: "sys",
+      goal: "g",
+      simulationJson: SIM_JSON,
+      simState,
+    });
+
+    expect(result.targetCountryId).toBe("682");
+    expect(result.actionType).toBe("cyber_persuasion");
+  });
+
+  it("falls back to seize_grid for an invalid actionType on the final turn", async () => {
+    scriptedResponses = [
+      { text: "no json here" },
+      jsonCommitResponse('{"targetCountryId":"840","actionType":"launch_missiles","reasoning":"r"}'),
+    ];
+
+    const result = await runGeminiAgentTurn({
+      systemInstruction: "sys",
+      goal: "g",
+      simulationJson: SIM_JSON,
+      simState,
+    });
+
+    expect(result.actionType).toBe("seize_grid");
+    expect(result.toolTrace[0].resultSummary).toBe("Selected seize_grid -> 840");
+  });
+
+  it("throws when the final response text is empty", async () => {
+    scriptedResponses = [{ text: "no json" }, { text: "  " }];
+
+    await expect(
+      runGeminiAgentTurn({
+        systemInstruction: "sys",
+        goal: "g",
+        simulationJson: SIM_JSON,
+        simState,
+      })
+    ).rejects.toThrow(/empty final response/i);
+  });
+
+  it("commits a defense action on the final structured JSON resolution turn", async () => {
+    scriptedResponses = [
+      { text: "no json here" },
+      jsonCommitResponse('{"defenseAction":"trip_grid_breakers","targetCountryId":"152","reasoning":"isolate"}'),
+    ];
+
+    const result = await runGeminiDefenseTurn({
+      defenseInstruction: "defend",
+      aiMoveJson: "{}",
+      simulationJson: SIM_JSON,
+      simState,
+    });
+
+    expect(result.defenseAction).toBe("trip_grid_breakers");
+    expect(result.targetCountryId).toBe("152");
+    expect(result.reasoning).toBe("isolate");
+    expect(result.toolTrace[0].tool).toBe("final_json_choice");
+    expect(result.toolTrace[0].resultSummary).toBe("Selected trip_grid_breakers -> 152");
+  });
+
+  it("falls back to mineral_embargo for an invalid defenseAction on the final turn", async () => {
+    scriptedResponses = [
+      { text: "no json here" },
+      jsonCommitResponse('{"defenseAction":"wat","targetCountryId":"528","reasoning":"r"}'),
+    ];
+
+    const result = await runGeminiDefenseTurn({
+      defenseInstruction: "defend",
+      aiMoveJson: "{}",
+      simulationJson: SIM_JSON,
+      simState,
+    });
+
+    expect(result.defenseAction).toBe("mineral_embargo");
+  });
+
+  it("rejects the defense turn with statusCode 400 when no API key is configured", async () => {
+    const saved = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      await expect(
+        runGeminiDefenseTurn({
+          defenseInstruction: "defend",
+          aiMoveJson: "{}",
+          simulationJson: SIM_JSON,
+          simState,
+        })
+      ).rejects.toMatchObject({ statusCode: 400, message: /GEMINI_API_KEY/ });
+    } finally {
+      process.env.GEMINI_API_KEY = saved;
+    }
+  });
+
+  it("maps thinking modes to the correct thinking levels per model", async () => {
+    for (const [mode, model, expected] of [
+      ["high", "gemini-4-hydrogen", "HIGH"],
+      ["mid", "gemini-4-hydrogen", "MEDIUM"],
+      ["none", "gemini-4-hydrogen", "LOW"],
+      ["none", "gemini-3.1-flash-lite", "MINIMAL"],
+    ] as const) {
+      generateContentCalls = [];
+      scriptedResponses = [
+        jsonCommitResponse('{"targetCountryId":"840","actionType":"seize_grid","reasoning":"x"}'),
+      ];
+      await runGeminiAgentTurn({
+        model,
+        thinkingMode: mode,
+        systemInstruction: "sys",
+        goal: "g",
+        simulationJson: SIM_JSON,
+        simState,
+      });
+      expect(generateContentCalls[0].config.thinkingConfig).toEqual({
+        thinkingLevel: expected,
+      });
+    }
+  });
+
+  it("recovers from a transient generateContent failure via the retry path", async () => {
+    // First shift returns null → mock throws → withRetry sleeps and retries.
+    scriptedResponses = [null, jsonCommitResponse('{"targetCountryId":"840","reasoning":"retry ok"}')] as unknown as MockResponse[];
+
+    const result = await runGeminiAgentTurn({
+      systemInstruction: "sys",
+      goal: "g",
+      simulationJson: SIM_JSON,
+      simState,
+    });
+
+    expect(result.targetCountryId).toBe("840");
+    expect(generateContentCalls).toHaveLength(2);
+  });
+
+  it("rethrows after the retry budget is exhausted", async () => {
+    scriptedResponses = [null] as unknown as MockResponse[];
+
+    await expect(
+      runGeminiAgentTurn({
+        systemInstruction: "sys",
+        goal: "g",
+        simulationJson: SIM_JSON,
+        simState,
+      })
+    ).rejects.toThrow(/mock exhausted/i);
+    expect(generateContentCalls).toHaveLength(2); // initial + one retry
+  });
+});

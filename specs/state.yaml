@@ -1,15 +1,15 @@
 # Project State — Logic Breach 005
-# Updated: 2026-12-05 (survey-context)
+# Updated: 2026-12-06 (build-epic e01-test-baseline)
 
 session:
-  active_flow: none
-  active_epic_id: null
-  active_story_id: null
+  active_flow: build-epic
+  active_epic_id: e01-test-baseline
+  active_story_id: e01s04
   started_at: "2026-12-04T11:00:00Z"
 
 vcs:
   kind: git
-  branch: main
+  branch: prod-hardening
 
 workflow_mode: solo-git
 
@@ -17,4 +17,4 @@ blockers: []
 
 handoff:
   next_skill: kickoff-branch
-  note: "plan-work complete. All 9 stories have countable spec .md + spec-annotated tasks.yaml (allure blocks, risk fields, status: failing ledger). plan-consistency-check PASS on all 4 capsules. Next: kickoff-branch, then build-epic starting with e01-test-baseline (tests-first tracer bullet)."
+  note: "e01-test-baseline complete: e01s01 server/API tests, e01s02 AI service tests, e01s03 component tests, e01s04 integration tests + coverage gates (global 80% / per-glob 95% for src/server + src/services) — all 227 tests pass, lint clean, build clean. Ready for e02-gemini-defenses."

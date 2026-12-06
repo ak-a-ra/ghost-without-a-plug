@@ -64,6 +64,26 @@ describe("keyManager", () => {
     keyManager.revokeKey(record.id);
     expect(keyManager.getKey(record.key)).toBeNull();
   });
+
+  it("revokeKey on the default dev key resets its counters but keeps it active", () => {
+    // The dev key has usage recorded on it by other tests; revoking must NOT
+    // deactivate it — it is re-initialized, not deleted.
+    expect(keyManager.revokeKey(keyManager.DEFAULT_DEV_KEY)).toBe(true);
+    const res = mockRes();
+    const testReq = req(`Bearer ${keyManager.DEFAULT_DEV_KEY}`);
+    let called = false;
+    requireBearerAuth(testReq, res as unknown as Response, (() => {
+      called = true;
+    }) as NextFunction);
+    expect(called).toBe(true); // still an accepted key
+    expect(testReq.apiKey?.id).toBe("key_dev_default");
+    expect(res.statusCode).toBe(0); // no 4xx written
+  });
+
+  it("revokeKey returns false for an unknown key", () => {
+    expect(keyManager.revokeKey("lb_live_never_minted")).toBe(false);
+    expect(keyManager.revokeKey("totally-unknown-id")).toBe(false);
+  });
 });
 
 describe("requireBearerAuth", () => {

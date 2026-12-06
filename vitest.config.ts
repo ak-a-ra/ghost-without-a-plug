@@ -17,8 +17,11 @@ export default defineConfig({
       provider: "v8",
       include: ["src/server/**", "src/services/**"],
       thresholds: {
-        // Provisional until e01s01-s03 suites exist; enforced strictly at e01s04.
-        global: { lines: 0, functions: 0 },
+        // e01s04 gate: global floor + per-glob 95% (statements/lines/functions only;
+        // branches are excluded from per-glob to avoid flaky gating on hard-to-hit branches)
+        global: { lines: 80, functions: 80, branches: 80, statements: 80 },
+        "src/server/**": { lines: 95, functions: 95, statements: 95 },
+        "src/services/**": { lines: 95, functions: 95, statements: 95 },
       },
     },
   },
