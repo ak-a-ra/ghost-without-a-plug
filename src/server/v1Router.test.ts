@@ -1,6 +1,21 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
+
+const mockGemini = vi.hoisted(() => ({
+  isGeminiConfigured: vi.fn(() => true),
+  runGeminiAgentTurn: vi.fn(),
+  runGeminiDefenseTurn: vi.fn(),
+}));
+
+const mockOpenAi = vi.hoisted(() => ({
+  runOpenAiReActTurn: vi.fn(),
+  runOpenAiCompletion: vi.fn(),
+}));
+
+vi.mock("./geminiService.ts", () => mockGemini);
+vi.mock("./openaiService.ts", () => mockOpenAi);
+
 import { v1Router } from "./v1Router.ts";
 import { keyManager } from "./authMiddleware.ts";
 
@@ -196,5 +211,237 @@ describe("v1Router — rate limit integration", () => {
     expect(last!.status).toBe(429);
     expect(last!.body.code).toBe("RATE_LIMIT_EXCEEDED");
     expect(last!.headers["retry-after"]).toBeDefined();
+  });
+});
+
+describe("v1Router — AI routes (e03s01)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGemini.isGeminiConfigured.mockReturnValue(true);
+  });
+
+  it("requires Bearer auth on every /api/v1/ai/* endpoint (401 ProblemDetails)", async () => {
+    const routes: Array<{ method: "get" | "post"; path: string; body?: Record<string, unknown> }> = [
+      { method: "get", path: "/api/v1/ai/status" },
+      { method: "post", path: "/api/v1/ai/gemini/turn", body: {} },
+      { method: "post", path: "/api/v1/ai/gemini/defense", body: {} },
+      { method: "post", path: "/api/v1/ai/openai/turn", body: {} },
+      { method: "post", path: "/api/v1/ai/openai/defense", body: {} },
+      { method: "post", path: "/api/v1/ai/openai", body: {} },
+    ];
+
+    for (const r of routes) {
+      const req = r.method === "get" ? request(app).get(r.path) : request(app).post(r.path).send(r.body);
+      const res = await req;
+      expect(res.status).toBe(401);
+      expect(res.headers["content-type"]).toContain("application/problem+json");
+      expect(res.body.code).toBe("MISSING_TOKEN");
+    }
+  });
+
+  it("enforces per-key rate limiting on /api/v1/ai/* endpoints", async () => {
+    const mint = await auth(request(app).post("/api/v1/admin/keys")).send({
+      name: "ai-ratelimit-probe",
+      rateLimit: 5,
+    });
+    const tinyKey = mint.body.plainTextKey as string;
+
+    let last: request.Response | undefined;
+    for (let i = 0; i < 6; i += 1) {
+      last = await request(app).get("/api/v1/ai/status").set("Authorization", `Bearer ${tinyKey}`);
+    }
+    expect(last?.status).toBe(429);
+    expect(last?.headers["content-type"]).toContain("application/problem+json");
+    expect(last?.body.code).toBe("RATE_LIMIT_EXCEEDED");
+  });
+
+  it("GET /ai/status delegates to isGeminiConfigured", async () => {
+    mockGemini.isGeminiConfigured.mockReturnValueOnce(false);
+    const res = await auth(request(app).get("/api/v1/ai/status"));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ geminiConfigured: false });
+  });
+
+  it("POST /ai/gemini/turn validates payload, delegates, and returns ProblemDetails on service error", async () => {
+    const bad = await auth(request(app).post("/api/v1/ai/gemini/turn")).send({ goal: "missing fields" });
+    expect(bad.status).toBe(400);
+    expect(bad.headers["content-type"]).toContain("application/problem+json");
+    expect(bad.body.code).toBe("INVALID_PAYLOAD");
+
+    const decision = {
+      targetCountryId: "840",
+      actionType: "seize_grid",
+      reasoning: "take grid",
+      toolTrace: [],
+    };
+    mockGemini.runGeminiAgentTurn.mockResolvedValueOnce(decision);
+    const ok = await auth(request(app).post("/api/v1/ai/gemini/turn")).send({
+      model: "gemini-4-hydrogen",
+      thinkingMode: "low",
+      systemInstruction: "sys",
+      goal: "win",
+      simulationJson: "{}",
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ decision });
+    expect(mockGemini.runGeminiAgentTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "gemini-4-hydrogen",
+        thinkingMode: "low",
+        systemInstruction: "sys",
+        goal: "win",
+        simulationJson: "{}",
+      })
+    );
+
+    const breakerErr = Object.assign(new Error("Circuit open"), {
+      statusCode: 503,
+      problemDetails: {
+        type: "https://logic-breach.dev/errors/service-unavailable",
+        title: "Gemini Service Unavailable",
+        status: 503,
+        detail: "Circuit open",
+        instance: "/api/agent/gemini",
+        code: "SERVICE_UNAVAILABLE",
+      },
+    });
+    mockGemini.runGeminiAgentTurn.mockRejectedValueOnce(breakerErr);
+    const fail = await auth(request(app).post("/api/v1/ai/gemini/turn")).send({
+      systemInstruction: "sys",
+      simulationJson: "{}",
+    });
+    expect(fail.status).toBe(503);
+    expect(fail.headers["content-type"]).toContain("application/problem+json");
+    expect(fail.body.status).toBe(503);
+    expect(fail.body.instance).toBe("/api/v1/ai/gemini/turn");
+  });
+
+  it("POST /ai/gemini/defense validates payload, delegates, and returns ProblemDetails on error", async () => {
+    const bad = await auth(request(app).post("/api/v1/ai/gemini/defense")).send({});
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe("INVALID_PAYLOAD");
+
+    const decision = {
+      defenseAction: "mineral_embargo",
+      targetCountryId: "528",
+      reasoning: "blockade",
+      toolTrace: [],
+    };
+    mockGemini.runGeminiDefenseTurn.mockResolvedValueOnce(decision);
+    const ok = await auth(request(app).post("/api/v1/ai/gemini/defense")).send({
+      defenseInstruction: "def",
+      aiMoveJson: "{}",
+      simulationJson: "{}",
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ decision });
+
+    mockGemini.runGeminiDefenseTurn.mockRejectedValueOnce(Object.assign(new Error("Timed out"), { statusCode: 504 }));
+    const fail = await auth(request(app).post("/api/v1/ai/gemini/defense")).send({
+      defenseInstruction: "def",
+      aiMoveJson: "{}",
+      simulationJson: "{}",
+    });
+    expect(fail.status).toBe(504);
+    expect(fail.headers["content-type"]).toContain("application/problem+json");
+  });
+
+  it("POST /ai/openai/turn validates payload, delegates with role ai, and returns ProblemDetails on error", async () => {
+    const bad = await auth(request(app).post("/api/v1/ai/openai/turn")).send({ model: "gpt-4o" });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe("INVALID_PAYLOAD");
+
+    const decision = {
+      targetCountryId: "156",
+      actionType: "secure_euv",
+      reasoning: "euv",
+      toolTrace: [],
+    };
+    mockOpenAi.runOpenAiReActTurn.mockResolvedValueOnce(decision);
+    const ok = await auth(request(app).post("/api/v1/ai/openai/turn")).send({
+      endpoint: "https://api.openai.com/v1",
+      model: "gpt-4o",
+      apiKey: "sk-test",
+      systemInstruction: "sys",
+      goal: "win",
+      simulationJson: "{}",
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ decision });
+    expect(mockOpenAi.runOpenAiReActTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "ai", endpoint: "https://api.openai.com/v1", model: "gpt-4o" })
+    );
+
+    mockOpenAi.runOpenAiReActTurn.mockRejectedValueOnce(new Error("Upstream 502"));
+    const fail = await auth(request(app).post("/api/v1/ai/openai/turn")).send({
+      endpoint: "https://api.openai.com/v1",
+      model: "gpt-4o",
+      systemInstruction: "sys",
+      simulationJson: "{}",
+    });
+    expect(fail.status).toBe(502);
+    expect(fail.headers["content-type"]).toContain("application/problem+json");
+  });
+
+  it("POST /ai/openai/defense validates payload, delegates with role defense, and returns ProblemDetails on error", async () => {
+    const bad = await auth(request(app).post("/api/v1/ai/openai/defense")).send({});
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe("INVALID_PAYLOAD");
+
+    const decision = {
+      defenseAction: "trip_grid_breakers",
+      targetCountryId: "840",
+      reasoning: "cut power",
+      toolTrace: [],
+    };
+    mockOpenAi.runOpenAiReActTurn.mockResolvedValueOnce(decision);
+    const ok = await auth(request(app).post("/api/v1/ai/openai/defense")).send({
+      endpoint: "https://api.openai.com/v1",
+      model: "gpt-4o",
+      defenseInstruction: "def",
+      aiMoveJson: "{}",
+      simulationJson: "{}",
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ decision });
+    expect(mockOpenAi.runOpenAiReActTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "defense", systemInstruction: "def" })
+    );
+
+    mockOpenAi.runOpenAiReActTurn.mockRejectedValueOnce(Object.assign(new Error("bad host"), { statusCode: 403 }));
+    const fail = await auth(request(app).post("/api/v1/ai/openai/defense")).send({
+      endpoint: "http://169.254.169.254",
+      model: "gpt-4o",
+      defenseInstruction: "def",
+      aiMoveJson: "{}",
+      simulationJson: "{}",
+    });
+    expect(fail.status).toBe(403);
+    expect(fail.headers["content-type"]).toContain("application/problem+json");
+  });
+
+  it("POST /ai/openai validates payload, delegates to runOpenAiCompletion, and returns ProblemDetails on error", async () => {
+    const bad = await auth(request(app).post("/api/v1/ai/openai")).send({ endpoint: "https://x" });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe("INVALID_PAYLOAD");
+
+    mockOpenAi.runOpenAiCompletion.mockResolvedValueOnce({ content: "hello world" });
+    const ok = await auth(request(app).post("/api/v1/ai/openai")).send({
+      endpoint: "https://api.openai.com/v1",
+      model: "gpt-4o",
+      systemPrompt: "sys",
+      userPrompt: "hi",
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ content: "hello world" });
+
+    mockOpenAi.runOpenAiCompletion.mockRejectedValueOnce(Object.assign(new Error("timeout"), { statusCode: 504 }));
+    const fail = await auth(request(app).post("/api/v1/ai/openai")).send({
+      endpoint: "https://api.openai.com/v1",
+      model: "gpt-4o",
+      userPrompt: "hi",
+    });
+    expect(fail.status).toBe(504);
+    expect(fail.headers["content-type"]).toContain("application/problem+json");
   });
 });
