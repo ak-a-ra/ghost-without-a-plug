@@ -8,6 +8,7 @@ import {
   isGeminiConfigured,
   runGeminiAgentTurn,
   runGeminiDefenseTurn,
+  type ThinkingMode,
 } from "./geminiService.ts";
 import {
   runOpenAiCompletion,
@@ -405,6 +406,12 @@ v1Router.put("/sim/sessions/:id/config", (req, res) => {
   });
 });
 
+function parseThinkingMode(value: unknown): ThinkingMode | undefined {
+  return value === "none" || value === "low" || value === "mid" || value === "high"
+    ? value
+    : undefined;
+}
+
 function sendAiServiceError(
   res: Response,
   instance: string,
@@ -483,7 +490,7 @@ v1Router.post("/ai/gemini/turn", async (req, res) => {
 
     const decision = await runGeminiAgentTurn({
       model: typeof model === "string" ? model : undefined,
-      thinkingMode: thinkingMode === "none" || thinkingMode === "low" ? thinkingMode : undefined,
+      thinkingMode: parseThinkingMode(thinkingMode),
       systemInstruction,
       goal: typeof goal === "string" ? goal : "",
       simulationJson,
@@ -521,7 +528,7 @@ v1Router.post("/ai/gemini/defense", async (req, res) => {
 
     const decision = await runGeminiDefenseTurn({
       model: typeof model === "string" ? model : undefined,
-      thinkingMode: thinkingMode === "none" || thinkingMode === "low" ? thinkingMode : undefined,
+      thinkingMode: parseThinkingMode(thinkingMode),
       defenseInstruction,
       aiMoveJson,
       simulationJson,

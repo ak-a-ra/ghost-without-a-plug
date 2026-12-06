@@ -329,12 +329,16 @@ describe("v1Router — AI routes (e03s01)", () => {
     };
     mockGemini.runGeminiDefenseTurn.mockResolvedValueOnce(decision);
     const ok = await auth(request(app).post("/api/v1/ai/gemini/defense")).send({
+      thinkingMode: "high",
       defenseInstruction: "def",
       aiMoveJson: "{}",
       simulationJson: "{}",
     });
     expect(ok.status).toBe(200);
     expect(ok.body).toEqual({ decision });
+    expect(mockGemini.runGeminiDefenseTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ thinkingMode: "high" })
+    );
 
     mockGemini.runGeminiDefenseTurn.mockRejectedValueOnce(Object.assign(new Error("Timed out"), { statusCode: 504 }));
     const fail = await auth(request(app).post("/api/v1/ai/gemini/defense")).send({

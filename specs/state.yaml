@@ -1,8 +1,8 @@
 # Project State — Logic Breach 005
-# Updated: 2026-12-06 (verify-work PASS across e01–e04 -> audit-code)
+# Updated: 2026-12-06 (audit-code PASS across e01–e04 -> commit-message / request-review)
 
 session:
-  active_flow: verify_work
+  active_flow: audit_code
   active_epic_id: e04-config-cleanup
   active_story_id: e04s01
   started_at: "2026-12-04T11:00:00Z"
@@ -16,5 +16,5 @@ workflow_mode: solo-git
 blockers: []
 
 handoff:
-  next_skill: audit-code
-  note: "verify-work PASS across all 4 epics (e01–e04): cold-start smoke ok, 247 Vitest tests (98.30% overall, 97.82% server, 99.64% services) + 10 engine tests + lint + build green, security review 0 HIGH findings. Evidence in specs/verifications/e04s01-verify.yaml. Next: audit-code / release-branch."
+  next_skill: commit-message
+  note: "audit-code complete on prod-hardening: removed null as unknown as SimState cast in agentClient.ts, extracted extractErrorMessage (DRY), fixed thinkingMode mid/high forwarding in v1Router.ts; 247 Vitest (98.30%) + 10 engine tests + lint + build green. Next: commit-message -> request-review -> release-branch."
